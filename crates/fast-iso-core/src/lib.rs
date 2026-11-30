@@ -1,0 +1,345 @@
+pub mod chrf;
+pub mod ibm1;
+pub mod lm;
+pub mod scorer_v12;
+pub mod span;
+pub mod text;
+pub mod tfidf;
+
+use std::fmt;
+
+pub use chrf::chrf_pp;
+pub use scorer_v12::{FitOptions, FastIsoV12, ParallelPair, ScoreBreakdown, ENGINE_VERSION_V12};
+pub use span::{
+    extract_verse_glossary, localize_anomalous_spans, pick_best, scan_passage_drift,
+    GlossaryHint, GlossaryOptions, GlossaryTarget, MissingTerm, PassageDriftReport,
+    PickBestOptions, PickBestResult, SeamGap, SpanAnomalyReport, TermSplit, TokenFlag,
+};
+
+pub const LATEST_VERSION: &str = ENGINE_VERSION_V12;
+pub const SUPPORTED_VERSIONS: &[&str] = &["1.2", "1.2.0"];
+
+const MAGIC: &[u8; 4] = b"FISO";
+const BINARY_FORMAT_VERSION: u16 = 1;
+
+#[derive(Debug, Clone)]
+pub enum FastIsoError {
+    UnsupportedVersion(String),
+    InvalidBinary(&'static str),
+    VersionMismatch { found: String, expected: String },
+    CodecError(String),
+}
+
+impl fmt::Display for FastIsoError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedVersion(v) => {
+                write!(f, "unsupported FastIso version '{v}' (supported: 'latest', '1.2', '1.2.0')")
+            }
+            Self::InvalidBinary(msg) => write!(f, "invalid FastIso binary blob: {msg}"),
+            Self::VersionMismatch { found, expected } => {
+                write!(f, "FastIso index version mismatch: blob has '{found}', requested '{expected}'")
+            }
+            Self::CodecError(msg) => write!(f, "FastIso codec error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for FastIsoError {}
+
+/// Resolve `"latest"` or a pinned version selector (e.g. `"1.2"` -> `"1.2.0"`).
+pub fn resolve_version(selector: &str) -> Result<&'static str, FastIsoError> {
+    match selector.trim() {
+        "" | "latest" | "1.2" | "1.2.0" => Ok(ENGINE_VERSION_V12),
+        other => Err(FastIsoError::UnsupportedVersion(other.to_string())),
+    }
+}
+
+/// Version-dispatched FastIso scorer wrapper.
+#[derive(Debug, Clone)]
+pub enum FastIso {
+    V12(FastIsoV12),
+}
+
+impl FastIso {
+    pub fn fit(pairs: &[ParallelPair], opts: &FitOptions) -> Result<Self, FastIsoError> {
+        let resolved = resolve_version(&opts.version)?;
+        match resolved {
+            ENGINE_VERSION_V12 => Ok(Self::V12(FastIsoV12::fit(pairs, opts))),
+            _ => Err(FastIsoError::UnsupportedVersion(opts.version.clone())),
+        }
+    }
+
+    pub fn engine_version(&self) -> &str {
+        match self {
+            Self::V12(s) => &s.engine_version,
+        }
+    }
+
+    pub fn n_corpus(&self) -> usize {
+        match self {
+            Self::V12(s) => s.n_corpus,
+        }
+    }
+
+    pub fn n_lexical(&self) -> usize {
+        match self {
+            Self::V12(s) => s.n_lexical,
+        }
+    }
+
+    pub fn score_batch(&self, source: &str, candidates: &[&str]) -> Vec<ScoreBreakdown> {
+        match self {
+            Self::V12(s) => s.score_batch(source, candidates),
+        }
+    }
+
+    pub fn pick_best(
+        &self,
+        source: &str,
+        candidates: &[&str],
+        opts: &PickBestOptions,
+    ) -> PickBestResult {
+        match self {
+            Self::V12(s) => pick_best(s, source, candidates, opts),
+        }
+    }
+
+    pub fn extract_glossary(&self, source: &str, opts: &GlossaryOptions) -> Vec<GlossaryHint> {
+        match self {
+            Self::V12(s) => extract_verse_glossary(s, source, opts),
+        }
+    }
+
+    pub fn localize_spans(
+        &self,
+        source: &str,
+        candidate: &str,
+        max_window: usize,
+    ) -> SpanAnomalyReport {
+        match self {
+            Self::V12(s) => localize_anomalous_spans(s, source, candidate, max_window),
+        }
+    }
+
+    pub fn scan_passage_drift(&self, sources: &[&str], targets: &[&str]) -> PassageDriftReport {
+        match self {
+            Self::V12(s) => scan_passage_drift(s, sources, targets),
+        }
+    }
+
+    /// Serialize into a compact version-stamped binary blob (`FISO` header + version + postcard payload).
+    pub fn serialize(&self) -> Result<Vec<u8>, FastIsoError> {
+        let ver = self.engine_version().as_bytes();
+        let payload = match self {
+            Self::V12(s) => postcard::to_allocvec(s).map_err(|e| FastIsoError::CodecError(e.to_string()))?,
+        };
+        let mut out = Vec::with_capacity(4 + 2 + 1 + ver.len() + payload.len());
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&BINARY_FORMAT_VERSION.to_le_bytes());
+        out.push(ver.len() as u8);
+        out.extend_from_slice(ver);
+        out.extend_from_slice(&payload);
+        Ok(out)
+    }
+
+    /// Peek the engine version stamped inside a serialized blob without decoding the full index.
+    pub fn peek_serialized_version(bytes: &[u8]) -> Result<String, FastIsoError> {
+        if bytes.len() < 7 {
+            return Err(FastIsoError::InvalidBinary("truncated header"));
+        }
+        if &bytes[0..4] != MAGIC {
+            return Err(FastIsoError::InvalidBinary("bad magic bytes"));
+        }
+        let fmt_ver = u16::from_le_bytes([bytes[4], bytes[5]]);
+        if fmt_ver != BINARY_FORMAT_VERSION {
+            return Err(FastIsoError::InvalidBinary("unsupported binary format version"));
+        }
+        let ver_len = bytes[6] as usize;
+        if bytes.len() < 7 + ver_len {
+            return Err(FastIsoError::InvalidBinary("truncated version string"));
+        }
+        let ver = std::str::from_utf8(&bytes[7..7 + ver_len])
+            .map_err(|_| FastIsoError::InvalidBinary("non-utf8 version string"))?;
+        Ok(ver.to_string())
+    }
+
+    /// Deserialize a version-stamped index blob, checking compatibility against `version_selector` (`"latest"` or pinned).
+    pub fn deserialize(bytes: &[u8], version_selector: &str) -> Result<Self, FastIsoError> {
+        let expected = resolve_version(version_selector)?;
+        let found = Self::peek_serialized_version(bytes)?;
+        if found != expected {
+            return Err(FastIsoError::VersionMismatch {
+                found,
+                expected: expected.to_string(),
+            });
+        }
+        let header_len = 7 + found.len();
+        let payload = &bytes[header_len..];
+        match expected {
+            ENGINE_VERSION_V12 => {
+                let mut inner: FastIsoV12 = postcard::from_bytes(payload)
+                    .map_err(|e| FastIsoError::CodecError(e.to_string()))?;
+                inner.rebuild_transient_indexes();
+                Ok(Self::V12(inner))
+            }
+            _ => Err(FastIsoError::UnsupportedVersion(version_selector.to_string())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct GoldenExpected {
+        total: f64,
+        residual: f64,
+        iso_profile: f64,
+        bidi_echo: f64,
+        lexical_cons: f64,
+        entity_guard: f64,
+        half_order: f64,
+        info_mass: f64,
+        fluency_floor: f64,
+        clone_penalty: f64,
+        rep_penalty: f64,
+        source_max_idf: f64,
+    }
+
+    #[derive(Deserialize)]
+    struct GoldenCase {
+        pairs: Vec<ParallelPair>,
+        source: String,
+        candidates: Vec<String>,
+        expected: Vec<GoldenExpected>,
+    }
+
+    #[derive(Deserialize)]
+    struct GoldenFixture {
+        engine_version: String,
+        full_case: GoldenCase,
+        small_case: GoldenCase,
+    }
+
+    fn assert_close(label: &str, got: f64, exp: f64, tol: f64) {
+        assert!(
+            (got - exp).abs() <= tol,
+            "{label}: got {got:.6}, expected {exp:.6} (diff {:.6} > tol {tol})",
+            (got - exp).abs()
+        );
+    }
+
+    #[test]
+    fn golden_parity_with_python_v12() {
+        let raw = include_str!("../../../fixtures/golden_v12.json");
+        let fix: GoldenFixture = serde_json::from_str(raw).expect("parse golden_v12.json");
+        assert_eq!(fix.engine_version, LATEST_VERSION);
+
+        // 1. Full 120-pair case (OOF calibration + 6x6 Ridge residualizer + FastSubwordIBM1)
+        let scorer = FastIso::fit(&fix.full_case.pairs, &FitOptions::default()).unwrap();
+        assert_eq!(scorer.engine_version(), "1.2.0");
+
+        let c_refs: Vec<&str> = fix.full_case.candidates.iter().map(|s| s.as_str()).collect();
+        let got = scorer.score_batch(&fix.full_case.source, &c_refs);
+        assert_eq!(got.len(), fix.full_case.expected.len());
+
+        for (i, (g, e)) in got.iter().zip(fix.full_case.expected.iter()).enumerate() {
+            assert_close(&format!("full[{i}].total"), g.total, e.total, 2e-3);
+            assert_close(&format!("full[{i}].residual"), g.residual, e.residual, 2e-3);
+            assert_close(&format!("full[{i}].iso_profile"), g.iso_profile, e.iso_profile, 2e-3);
+            assert_close(&format!("full[{i}].bidi_echo"), g.bidi_echo, e.bidi_echo, 2e-3);
+            assert_close(&format!("full[{i}].lexical_cons"), g.lexical_cons, e.lexical_cons, 2e-3);
+            assert_close(&format!("full[{i}].entity_guard"), g.entity_guard, e.entity_guard, 2e-3);
+            assert_close(&format!("full[{i}].half_order"), g.half_order, e.half_order, 2e-3);
+            assert_close(&format!("full[{i}].info_mass"), g.info_mass, e.info_mass, 2e-3);
+            assert_close(&format!("full[{i}].fluency_floor"), g.fluency_floor, e.fluency_floor, 2e-3);
+            assert_close(&format!("full[{i}].clone_penalty"), g.clone_penalty, e.clone_penalty, 2e-3);
+            assert_close(&format!("full[{i}].rep_penalty"), g.rep_penalty, e.rep_penalty, 2e-3);
+            assert_close(&format!("full[{i}].source_max_idf"), g.source_max_idf, e.source_max_idf, 2e-3);
+        }
+
+        // 2. Binary serialize -> deserialize roundtrip must be bit-identical
+        let blob = scorer.serialize().unwrap();
+        assert_eq!(FastIso::peek_serialized_version(&blob).unwrap(), "1.2.0");
+        let restored = FastIso::deserialize(&blob, "latest").unwrap();
+        let got2 = restored.score_batch(&fix.full_case.source, &c_refs);
+        for (a, b) in got.iter().zip(got2.iter()) {
+            assert!((a.total - b.total).abs() < 1e-12);
+            assert!((a.residual - b.residual).abs() < 1e-12);
+        }
+
+        // 3. Small corpus (< 80 pairs) fallback calibration parity
+        let small = FastIso::fit(
+            &fix.small_case.pairs,
+            &FitOptions {
+                version: "1.2".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let sc_refs: Vec<&str> = fix.small_case.candidates.iter().map(|s| s.as_str()).collect();
+        let sgot = small.score_batch(&fix.small_case.source, &sc_refs);
+        for (i, (g, e)) in sgot.iter().zip(fix.small_case.expected.iter()).enumerate() {
+            assert_close(&format!("small[{i}].total"), g.total, e.total, 2e-3);
+            assert_close(&format!("small[{i}].iso_profile"), g.iso_profile, e.iso_profile, 2e-3);
+            assert_close(&format!("small[{i}].info_mass"), g.info_mass, e.info_mass, 2e-3);
+        }
+    }
+
+    #[test]
+    fn pick_best_glossary_span_and_passage_drift() {
+        let raw = include_str!("../../../fixtures/golden_v12.json");
+        let fix: GoldenFixture = serde_json::from_str(raw).unwrap();
+        let scorer = FastIso::fit(&fix.full_case.pairs, &FitOptions::default()).unwrap();
+
+        // pick_best must pick the clean translation over entity_swap/trunc/word_salad/rep_loop
+        let c_refs: Vec<&str> = fix.full_case.candidates.iter().map(|s| s.as_str()).collect();
+        let picked = scorer.pick_best(&fix.full_case.source, &c_refs, &PickBestOptions::default());
+        assert_eq!(picked.best_index, 0);
+        assert_eq!(picked.engine_version, "1.2.0");
+
+        // Glossary should map "peter" -> "pētēros" and "harbor" -> "lmēnā"
+        let hints = scorer.extract_glossary(&fix.full_case.source, &GlossaryOptions::default());
+        assert!(hints.iter().any(|h| h.source_term == "peter" && h.targets[0].term == "pētēros"));
+
+        // Localize spans on entity_swap ("Yōḥānnān" instead of "Pētēros") should flag token 0 as foreign
+        let rep = scorer.localize_spans(&fix.full_case.source, &fix.full_case.candidates[1], 2);
+        assert!(!rep.foreign_tokens.is_empty());
+        assert_eq!(rep.foreign_tokens[0].token_index, 0);
+        assert!(rep.safe_masked_template.as_deref().unwrap_or("").starts_with("[___]"));
+
+        // Passage drift over a multi-scene passage with repeated terms & scene transitions
+        let p_srcs = [
+            "Peter walked to the harbor at sunrise with peace.",
+            "Peter waited by the harbor at sunrise with peace.",
+            "Mary spoke in the village before evening in silence.",
+            "Mary called near the village before evening in silence.",
+            "the shepherd carried bread into the mountain and blessed the children.",
+            "the shepherd taught the crowd in the mountain and blessed the children.",
+        ];
+        let p_tgts = [
+            "Pētēros halēk̲ lə lmēnā bəṣap̄rā bəšəlāmā.",
+            "Pētēros sakkī ʿal lmēnā bəṣap̄rā bəšəlāmā.",
+            "Māryām mallel bə qərīṯā qəḏām ramšā bəšelyā.",
+            "Māryām qərā qurbā qərīṯā qəḏām ramšā bəšelyā.",
+            "rāʿyā šəqal laḥmā lə ṭūrā wəḇārek̲ ṭəlāyē.",
+            "rāʿyā ʾallep̄ kenšā bə ṭūrā wəḇārek̲ ṭəlāyē.",
+        ];
+        let drift = scorer.scan_passage_drift(&p_srcs, &p_tgts);
+        assert_eq!(drift.verse_iso_scores.len(), 6);
+        assert!(
+            drift.transition_iso > 0.7,
+            "expected high transition_iso on coherent multi-scene passage, got {}",
+            drift.transition_iso
+        );
+        assert_eq!(drift.term_splits.len(), 0);
+        assert!((drift.term_consistency_rate - 1.0).abs() < 1e-9);
+
+        // Version mismatch test on deserialize
+        let blob = scorer.serialize().unwrap();
+        assert!(FastIso::deserialize(&blob, "9.9").is_err());
+    }
+}

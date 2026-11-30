@@ -1,0 +1,871 @@
+{
+  "engine_version": "1.2.0",
+  "full_case": {
+    "pairs": [
+      {
+        "source": "Peter walked to the village at sunrise with peace.",
+        "target": "Pētēros halēk̲ lə qərīṯāōn bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "John waited by the river before evening in silence.",
+        "target": "Yōḥānnān sakkī ʿal nahrā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "Mary walked to the synagogue with two faithful friends.",
+        "target": "Māryām halēk̲ lə kənūštā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the shepherd waited by the garden and blessed the children.",
+        "target": "rāʿyā sakkī ʿal gannəṯā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the fisherman walked to the mountain while the wind grew calm.",
+        "target": "ṣayyādā halēk̲ lə ṭūrāōn kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the teacher waited by the harbor holding a bright lamp.",
+        "target": "malləp̄ānā sakkī ʿal lmēnā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the merchant walked to the harbor at sunrise with peace.",
+        "target": "taggārā halēk̲ lə lmēnā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the elder waited by the village before evening in silence.",
+        "target": "qaššīšā sakkī ʿal qərīṯā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "Peter spoke in the river with two faithful friends.",
+        "target": "Pētēros mallel bə nahrāōn ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "John carried bread into the synagogue and blessed the children.",
+        "target": "Yōḥānnān šəqal laḥmā lə kənūštā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "Mary spoke in the garden holding a bright lamp.",
+        "target": "Māryām mallel bə gannəṯā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the shepherd carried bread into the mountain at sunrise with peace.",
+        "target": "rāʿyā šəqal laḥmā lə ṭūrā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the fisherman spoke in the mountain before evening in silence.",
+        "target": "ṣayyādā mallel bə ṭūrāōn qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the teacher carried bread into the harbor with two faithful friends.",
+        "target": "malləp̄ānā šəqal laḥmā lə lmēnā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the merchant spoke in the village and blessed the children.",
+        "target": "taggārā mallel bə qərīṯā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the elder carried bread into the river while the wind grew calm.",
+        "target": "qaššīšā šəqal laḥmā lə nahrā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "Peter called near the synagogue holding a bright lamp.",
+        "target": "Pētēros qərā qurbā kənūštāōn kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "John taught the crowd in the garden at sunrise with peace.",
+        "target": "Yōḥānnān ʾallep̄ kenšā bə gannəṯā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "Mary called near the garden before evening in silence.",
+        "target": "Māryām qərā qurbā gannəṯā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the shepherd taught the crowd in the mountain with two faithful friends.",
+        "target": "rāʿyā ʾallep̄ kenšā bə ṭūrā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the fisherman called near the harbor while the wind grew calm.",
+        "target": "ṣayyādā qərā qurbā lmēnāōn kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the teacher taught the crowd in the village holding a bright lamp.",
+        "target": "malləp̄ānā ʾallep̄ kenšā bə qərīṯā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the merchant called near the river at sunrise with peace.",
+        "target": "taggārā qərā qurbā nahrā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the elder taught the crowd in the synagogue before evening in silence.",
+        "target": "qaššīšā ʾallep̄ kenšā bə kənūštā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "Peter waited by the synagogue with two faithful friends.",
+        "target": "Pētēros sakkī ʿal kənūštāōn ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "John walked to the garden and blessed the children.",
+        "target": "Yōḥānnān halēk̲ lə gannəṯā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "Mary waited by the mountain while the wind grew calm.",
+        "target": "Māryām sakkī ʿal ṭūrā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the shepherd walked to the harbor holding a bright lamp.",
+        "target": "rāʿyā halēk̲ lə lmēnā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the fisherman waited by the village at sunrise with peace.",
+        "target": "ṣayyādā sakkī ʿal qərīṯāōn bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the teacher walked to the river before evening in silence.",
+        "target": "malləp̄ānā halēk̲ lə nahrā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the merchant waited by the river and blessed the children.",
+        "target": "taggārā sakkī ʿal nahrā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the elder walked to the synagogue while the wind grew calm.",
+        "target": "qaššīšā halēk̲ lə kənūštā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "Peter carried bread into the garden holding a bright lamp.",
+        "target": "Pētēros šəqal laḥmā lə gannəṯāōn kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "John spoke in the mountain at sunrise with peace.",
+        "target": "Yōḥānnān mallel bə ṭūrā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "Mary carried bread into the harbor before evening in silence.",
+        "target": "Māryām šəqal laḥmā lə lmēnā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the shepherd spoke in the village with two faithful friends.",
+        "target": "rāʿyā mallel bə qərīṯā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the fisherman carried bread into the village and blessed the children.",
+        "target": "ṣayyādā šəqal laḥmā lə qərīṯāōn wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the teacher spoke in the river while the wind grew calm.",
+        "target": "malləp̄ānā mallel bə nahrā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the merchant carried bread into the synagogue holding a bright lamp.",
+        "target": "taggārā šəqal laḥmā lə kənūštā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the elder spoke in the garden at sunrise with peace.",
+        "target": "qaššīšā mallel bə gannəṯā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "Peter taught the crowd in the mountain with two faithful friends.",
+        "target": "Pētēros ʾallep̄ kenšā bə ṭūrāōn ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "John called near the harbor and blessed the children.",
+        "target": "Yōḥānnān qərā qurbā lmēnā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "Mary taught the crowd in the harbor while the wind grew calm.",
+        "target": "Māryām ʾallep̄ kenšā bə lmēnā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the shepherd called near the village holding a bright lamp.",
+        "target": "rāʿyā qərā qurbā qərīṯā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the fisherman taught the crowd in the river at sunrise with peace.",
+        "target": "ṣayyādā ʾallep̄ kenšā bə nahrāōn bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the teacher called near the synagogue before evening in silence.",
+        "target": "malləp̄ānā qərā qurbā kənūštā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the merchant taught the crowd in the garden with two faithful friends.",
+        "target": "taggārā ʾallep̄ kenšā bə gannəṯā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the elder called near the mountain and blessed the children.",
+        "target": "qaššīšā qərā qurbā ṭūrā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "Peter walked to the mountain while the wind grew calm.",
+        "target": "Pētēros halēk̲ lə ṭūrāōn kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "John waited by the harbor holding a bright lamp.",
+        "target": "Yōḥānnān sakkī ʿal lmēnā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "Mary walked to the village before evening in silence.",
+        "target": "Māryām halēk̲ lə qərīṯā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the shepherd waited by the river with two faithful friends.",
+        "target": "rāʿyā sakkī ʿal nahrā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the fisherman walked to the synagogue and blessed the children.",
+        "target": "ṣayyādā halēk̲ lə kənūštāōn wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the teacher waited by the garden while the wind grew calm.",
+        "target": "malləp̄ānā sakkī ʿal gannəṯā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the merchant walked to the garden holding a bright lamp.",
+        "target": "taggārā halēk̲ lə gannəṯā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the elder waited by the mountain at sunrise with peace.",
+        "target": "qaššīšā sakkī ʿal ṭūrā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "Peter spoke in the harbor before evening in silence.",
+        "target": "Pētēros mallel bə lmēnāōn qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "John carried bread into the village with two faithful friends.",
+        "target": "Yōḥānnān šəqal laḥmā lə qərīṯā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "Mary spoke in the river and blessed the children.",
+        "target": "Māryām mallel bə nahrā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the shepherd carried bread into the synagogue while the wind grew calm.",
+        "target": "rāʿyā šəqal laḥmā lə kənūštā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the fisherman spoke in the synagogue at sunrise with peace.",
+        "target": "ṣayyādā mallel bə kənūštāōn bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the teacher carried bread into the garden before evening in silence.",
+        "target": "malləp̄ānā šəqal laḥmā lə gannəṯā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the merchant spoke in the mountain with two faithful friends.",
+        "target": "taggārā mallel bə ṭūrā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the elder carried bread into the harbor and blessed the children.",
+        "target": "qaššīšā šəqal laḥmā lə lmēnā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "Peter called near the village while the wind grew calm.",
+        "target": "Pētēros qərā qurbā qərīṯāōn kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "John taught the crowd in the river holding a bright lamp.",
+        "target": "Yōḥānnān ʾallep̄ kenšā bə nahrā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "Mary called near the river at sunrise with peace.",
+        "target": "Māryām qərā qurbā nahrā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the shepherd taught the crowd in the synagogue before evening in silence.",
+        "target": "rāʿyā ʾallep̄ kenšā bə kənūštā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the fisherman called near the garden with two faithful friends.",
+        "target": "ṣayyādā qərā qurbā gannəṯāōn ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the teacher taught the crowd in the mountain and blessed the children.",
+        "target": "malləp̄ānā ʾallep̄ kenšā bə ṭūrā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the merchant called near the harbor holding a bright lamp.",
+        "target": "taggārā qərā qurbā lmēnā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the elder taught the crowd in the village at sunrise with peace.",
+        "target": "qaššīšā ʾallep̄ kenšā bə qərīṯā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "Peter waited by the village before evening in silence.",
+        "target": "Pētēros sakkī ʿal qərīṯāōn qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "John walked to the river with two faithful friends.",
+        "target": "Yōḥānnān halēk̲ lə nahrā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "Mary waited by the synagogue and blessed the children.",
+        "target": "Māryām sakkī ʿal kənūštā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the shepherd walked to the garden while the wind grew calm.",
+        "target": "rāʿyā halēk̲ lə gannəṯā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the fisherman waited by the mountain holding a bright lamp.",
+        "target": "ṣayyādā sakkī ʿal ṭūrāōn kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the teacher walked to the harbor at sunrise with peace.",
+        "target": "malləp̄ānā halēk̲ lə lmēnā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the merchant waited by the harbor before evening in silence.",
+        "target": "taggārā sakkī ʿal lmēnā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the elder walked to the village with two faithful friends.",
+        "target": "qaššīšā halēk̲ lə qərīṯā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "Peter carried bread into the river while the wind grew calm.",
+        "target": "Pētēros šəqal laḥmā lə nahrāōn kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "John spoke in the synagogue holding a bright lamp.",
+        "target": "Yōḥānnān mallel bə kənūštā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "Mary carried bread into the garden at sunrise with peace.",
+        "target": "Māryām šəqal laḥmā lə gannəṯā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the shepherd spoke in the mountain before evening in silence.",
+        "target": "rāʿyā mallel bə ṭūrā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the fisherman carried bread into the mountain with two faithful friends.",
+        "target": "ṣayyādā šəqal laḥmā lə ṭūrāōn ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the teacher spoke in the harbor and blessed the children.",
+        "target": "malləp̄ānā mallel bə lmēnā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the merchant carried bread into the village while the wind grew calm.",
+        "target": "taggārā šəqal laḥmā lə qərīṯā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the elder spoke in the river holding a bright lamp.",
+        "target": "qaššīšā mallel bə nahrā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "Peter taught the crowd in the synagogue at sunrise with peace.",
+        "target": "Pētēros ʾallep̄ kenšā bə kənūštāōn bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "John called near the garden before evening in silence.",
+        "target": "Yōḥānnān qərā qurbā gannəṯā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "Mary taught the crowd in the garden and blessed the children.",
+        "target": "Māryām ʾallep̄ kenšā bə gannəṯā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the shepherd called near the mountain while the wind grew calm.",
+        "target": "rāʿyā qərā qurbā ṭūrā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the fisherman taught the crowd in the harbor holding a bright lamp.",
+        "target": "ṣayyādā ʾallep̄ kenšā bə lmēnāōn kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the teacher called near the village at sunrise with peace.",
+        "target": "malləp̄ānā qərā qurbā qərīṯā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the merchant taught the crowd in the river before evening in silence.",
+        "target": "taggārā ʾallep̄ kenšā bə nahrā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the elder called near the synagogue with two faithful friends.",
+        "target": "qaššīšā qərā qurbā kənūštā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "Peter walked to the synagogue and blessed the children.",
+        "target": "Pētēros halēk̲ lə kənūštāōn wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "John waited by the garden while the wind grew calm.",
+        "target": "Yōḥānnān sakkī ʿal gannəṯā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "Mary walked to the mountain holding a bright lamp.",
+        "target": "Māryām halēk̲ lə ṭūrā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the shepherd waited by the harbor at sunrise with peace.",
+        "target": "rāʿyā sakkī ʿal lmēnā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the fisherman walked to the village with two faithful friends.",
+        "target": "ṣayyādā halēk̲ lə qərīṯāōn ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the teacher waited by the river and blessed the children.",
+        "target": "malləp̄ānā sakkī ʿal nahrā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the merchant walked to the river while the wind grew calm.",
+        "target": "taggārā halēk̲ lə nahrā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the elder waited by the synagogue holding a bright lamp.",
+        "target": "qaššīšā sakkī ʿal kənūštā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "Peter spoke in the garden at sunrise with peace.",
+        "target": "Pētēros mallel bə gannəṯāōn bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "John carried bread into the mountain before evening in silence.",
+        "target": "Yōḥānnān šəqal laḥmā lə ṭūrā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "Mary spoke in the harbor with two faithful friends.",
+        "target": "Māryām mallel bə lmēnā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the shepherd carried bread into the village and blessed the children.",
+        "target": "rāʿyā šəqal laḥmā lə qərīṯā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the fisherman spoke in the village while the wind grew calm.",
+        "target": "ṣayyādā mallel bə qərīṯāōn kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the teacher carried bread into the river holding a bright lamp.",
+        "target": "malləp̄ānā šəqal laḥmā lə nahrā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the merchant spoke in the synagogue before evening in silence.",
+        "target": "taggārā mallel bə kənūštā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the elder carried bread into the garden with two faithful friends.",
+        "target": "qaššīšā šəqal laḥmā lə gannəṯā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "Peter called near the mountain and blessed the children.",
+        "target": "Pētēros qərā qurbā ṭūrāōn wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "John taught the crowd in the harbor while the wind grew calm.",
+        "target": "Yōḥānnān ʾallep̄ kenšā bə lmēnā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "Mary called near the harbor holding a bright lamp.",
+        "target": "Māryām qərā qurbā lmēnā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the shepherd taught the crowd in the village at sunrise with peace.",
+        "target": "rāʿyā ʾallep̄ kenšā bə qərīṯā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the fisherman called near the river before evening in silence.",
+        "target": "ṣayyādā qərā qurbā nahrāōn qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the teacher taught the crowd in the synagogue with two faithful friends.",
+        "target": "malləp̄ānā ʾallep̄ kenšā bə kənūštā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the merchant called near the garden and blessed the children.",
+        "target": "taggārā qərā qurbā gannəṯā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the elder taught the crowd in the mountain while the wind grew calm.",
+        "target": "qaššīšā ʾallep̄ kenšā bə ṭūrā kaḏ rūḥā šelyaṯ."
+      }
+    ],
+    "source": "Peter walked to the harbor at sunrise with peace.",
+    "candidates": [
+      "Pētēros halēk̲ lə lmēnā bəṣap̄rā bəšəlāmā.",
+      "Yōḥānnān halēk̲ lə lmēnā bəṣap̄rā bəšəlāmā.",
+      "qaššīšā šəqal laḥmā lə nahrā kaḏ rūḥā šelyaṯ.",
+      "Pētēros halēk̲ lə.",
+      "bəšəlāmā lmēnā lə Pētēros bəṣap̄rā halēk̲.",
+      "Pētēros halēk̲ lə lmēnā halēk̲ lə lmēnā halēk̲ lə lmēnā.",
+      ""
+    ],
+    "expected": [
+      {
+        "total": 0.8221194354755311,
+        "residual": -1.9555249631742124,
+        "iso_profile": 0.5929455342295149,
+        "bidi_echo": 0.3426967939323252,
+        "lexical_cons": 0.47888708651025763,
+        "entity_guard": -0.0,
+        "half_order": -0.7892735334478354,
+        "info_mass": -0.6704769671529086,
+        "fluency_floor": -0.0,
+        "clone_penalty": -0.0,
+        "rep_penalty": -0.0,
+        "source_max_idf": 3.0232018233569597,
+        "diagnostics": []
+      },
+      {
+        "total": -12.922838961820732,
+        "residual": -15.700483360470475,
+        "iso_profile": -5.2903914146858115,
+        "bidi_echo": -0.40820238066629977,
+        "lexical_cons": -6.0,
+        "entity_guard": -0.0,
+        "half_order": -1.9637351216308179,
+        "info_mass": -0.981644770276235,
+        "fluency_floor": -0.0,
+        "clone_penalty": -0.0,
+        "rep_penalty": -0.0,
+        "source_max_idf": 3.0232018233569597,
+        "diagnostics": []
+      },
+      {
+        "total": -30.862018550539418,
+        "residual": -33.63966294918916,
+        "iso_profile": -6.0,
+        "bidi_echo": -6.0,
+        "lexical_cons": -6.0,
+        "entity_guard": -0.0,
+        "half_order": -2.5,
+        "info_mass": -0.9170758676023804,
+        "fluency_floor": -0.0,
+        "clone_penalty": -10.395065443217755,
+        "rep_penalty": -0.0,
+        "source_max_idf": 3.0232018233569597,
+        "diagnostics": [
+          "over-copies an existing reference verse"
+        ]
+      },
+      {
+        "total": -25.67374511362577,
+        "residual": -28.451389512275515,
+        "iso_profile": -6.0,
+        "bidi_echo": -5.944157659423885,
+        "lexical_cons": -4.535259683274832,
+        "entity_guard": -0.0,
+        "half_order": -2.5,
+        "info_mass": -1.726721594029621,
+        "fluency_floor": -7.174769538100334,
+        "clone_penalty": -0.0,
+        "rep_penalty": -0.0,
+        "source_max_idf": 3.0232018233569597,
+        "diagnostics": [
+          "too verbose / likely extra unsupported content",
+          "unnatural word order or spelling for this project"
+        ]
+      },
+      {
+        "total": -13.04536384009221,
+        "residual": -15.823008238741952,
+        "iso_profile": 0.40262174434063397,
+        "bidi_echo": 0.009347607653527407,
+        "lexical_cons": 0.47888708651025763,
+        "entity_guard": -0.0,
+        "half_order": -2.5,
+        "info_mass": -6.16,
+        "fluency_floor": -10.585031215316299,
+        "clone_penalty": -0.0,
+        "rep_penalty": -0.0,
+        "source_max_idf": 3.0232018233569597,
+        "diagnostics": [
+          "too verbose / likely extra unsupported content",
+          "unnatural word order or spelling for this project"
+        ]
+      },
+      {
+        "total": -39.80606431363066,
+        "residual": -42.5837087122804,
+        "iso_profile": -6.0,
+        "bidi_echo": -5.002807303874125,
+        "lexical_cons": -3.7978555752950416,
+        "entity_guard": -0.0,
+        "half_order": -2.5,
+        "info_mass": -3.611158149423984,
+        "fluency_floor": -5.653241624927011,
+        "clone_penalty": -0.0,
+        "rep_penalty": -15.93666666666667,
+        "source_max_idf": 3.0232018233569597,
+        "diagnostics": [
+          "contains repetitive phrasing loop",
+          "too verbose / likely extra unsupported content",
+          "unnatural word order or spelling for this project"
+        ]
+      },
+      {
+        "total": -15.0,
+        "residual": -15.0,
+        "iso_profile": -5.0,
+        "bidi_echo": -5.0,
+        "lexical_cons": -5.0,
+        "entity_guard": -5.0,
+        "half_order": -2.0,
+        "info_mass": -5.0,
+        "fluency_floor": -5.0,
+        "clone_penalty": 0.0,
+        "rep_penalty": 0.0,
+        "source_max_idf": 3.0232018233569597,
+        "diagnostics": [
+          "empty output"
+        ]
+      }
+    ],
+    "cal_mu": {
+      "iso_corr": 0.9658087516824404,
+      "iso_l1": -0.19403982547422252,
+      "fwd_echo": 0.3498335721592108,
+      "rev_echo": 0.3667230432232221,
+      "align_sym": -2.3594158140906436,
+      "align_excl": -0.10617618802406396,
+      "entity_guard": 0.0,
+      "half_order": 0.8525752499699593,
+      "log_info_ratio": -0.1952140246646914,
+      "tgt_bpc": 0.49529001572872894,
+      "tgt_w4": 1.3544686513385311,
+      "wlm_mean": 1.8985806529228004,
+      "wlm_max": 4.709957864633091,
+      "wlm_oov": 0.0,
+      "top1_tgt_sim": 0.6916308725873629,
+      "top1_src_at_t": 0.6935623163978258,
+      "clone_gap": -0.03492059061924616,
+      "uni_rep_diff": -0.11094276094276094,
+      "bi_rep_diff": 0.0,
+      "loop_hits": 0.0,
+      "src_log_words": 2.417684260800321,
+      "src_log_bits": 3.5080135151518816,
+      "src_top1_sim": 0.7265514632066091,
+      "src_top5_sim": 0.6601735502481461,
+      "src_mean_idf": 2.3421476143344133,
+      "src_max_idf": 3.009761621041846,
+      "is_empty": 0.0
+    },
+    "cal_sd": {
+      "iso_corr": 0.015270037992840376,
+      "iso_l1": 0.042626206503746926,
+      "fwd_echo": 0.05195016834863584,
+      "rev_echo": 0.041465640056808376,
+      "align_sym": 0.09309895464166183,
+      "align_excl": 0.11400596972930022,
+      "entity_guard": 1.0,
+      "half_order": 0.11084623944368596,
+      "log_info_ratio": 0.18977185882834485,
+      "tgt_bpc": 0.07236382320631836,
+      "tgt_w4": 0.24072792883714111,
+      "wlm_mean": 0.33281269187289914,
+      "wlm_max": 1.608170743532395,
+      "wlm_oov": 1.0,
+      "top1_tgt_sim": 0.057020089174812154,
+      "top1_src_at_t": 0.08101070321976454,
+      "clone_gap": 0.03397243164980216,
+      "uni_rep_diff": 0.06339987768856467,
+      "bi_rep_diff": 1.0,
+      "loop_hits": 1.0,
+      "src_log_words": 0.07308033169881847,
+      "src_log_bits": 0.13290451825147026,
+      "src_top1_sim": 0.059461734156980334,
+      "src_top5_sim": 0.02713773684310401,
+      "src_mean_idf": 0.09741399962201662,
+      "src_max_idf": 1.0,
+      "is_empty": 1.0
+    },
+    "cal_q98": {
+      "iso_corr": 0.9861712338924408,
+      "iso_l1": -0.12702990460395813,
+      "fwd_echo": 0.44456007337570186,
+      "rev_echo": 0.433592973947525,
+      "align_sym": -2.1754197618224453,
+      "align_excl": -0.0,
+      "entity_guard": -0.0,
+      "half_order": 1.0291807389259338,
+      "log_info_ratio": 0.09844875490729413,
+      "tgt_bpc": 0.6416606383957065,
+      "tgt_w4": 1.958351725213234,
+      "wlm_mean": 2.5839003665843934,
+      "wlm_max": 8.05907062191297,
+      "wlm_oov": 0.0,
+      "top1_tgt_sim": 0.8181771659851074,
+      "top1_src_at_t": 0.8390811097621917,
+      "clone_gap": 0.022663741111755363,
+      "uni_rep_diff": 0.0,
+      "bi_rep_diff": 0.0,
+      "loop_hits": 0.0,
+      "src_log_words": 2.5649493574615367,
+      "src_log_bits": 3.71190122091043,
+      "src_top1_sim": 0.8390811097621917,
+      "src_top5_sim": 0.7058628082275391,
+      "src_mean_idf": 2.511987796008365,
+      "src_max_idf": 3.009761621041846,
+      "is_empty": 0.0
+    },
+    "diff_weights": [
+      -0.7507373882781437,
+      -0.29372970308380175,
+      -0.45206557133451336,
+      0.5819813132368139,
+      0.871422584043473,
+      -0.7639926740815628
+    ]
+  },
+  "small_case": {
+    "pairs": [
+      {
+        "source": "Peter walked to the village at sunrise with peace.",
+        "target": "Pētēros halēk̲ lə qərīṯāōn bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "John waited by the river before evening in silence.",
+        "target": "Yōḥānnān sakkī ʿal nahrā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "Mary walked to the synagogue with two faithful friends.",
+        "target": "Māryām halēk̲ lə kənūštā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the shepherd waited by the garden and blessed the children.",
+        "target": "rāʿyā sakkī ʿal gannəṯā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the fisherman walked to the mountain while the wind grew calm.",
+        "target": "ṣayyādā halēk̲ lə ṭūrāōn kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "the teacher waited by the harbor holding a bright lamp.",
+        "target": "malləp̄ānā sakkī ʿal lmēnā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the merchant walked to the harbor at sunrise with peace.",
+        "target": "taggārā halēk̲ lə lmēnā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the elder waited by the village before evening in silence.",
+        "target": "qaššīšā sakkī ʿal qərīṯā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "Peter spoke in the river with two faithful friends.",
+        "target": "Pētēros mallel bə nahrāōn ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "John carried bread into the synagogue and blessed the children.",
+        "target": "Yōḥānnān šəqal laḥmā lə kənūštā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "Mary spoke in the garden holding a bright lamp.",
+        "target": "Māryām mallel bə gannəṯā kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "the shepherd carried bread into the mountain at sunrise with peace.",
+        "target": "rāʿyā šəqal laḥmā lə ṭūrā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "the fisherman spoke in the mountain before evening in silence.",
+        "target": "ṣayyādā mallel bə ṭūrāōn qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the teacher carried bread into the harbor with two faithful friends.",
+        "target": "malləp̄ānā šəqal laḥmā lə lmēnā ʿam tərēn rāḥmē mhaymnē."
+      },
+      {
+        "source": "the merchant spoke in the village and blessed the children.",
+        "target": "taggārā mallel bə qərīṯā wəḇārek̲ ṭəlāyē."
+      },
+      {
+        "source": "the elder carried bread into the river while the wind grew calm.",
+        "target": "qaššīšā šəqal laḥmā lə nahrā kaḏ rūḥā šelyaṯ."
+      },
+      {
+        "source": "Peter called near the synagogue holding a bright lamp.",
+        "target": "Pētēros qərā qurbā kənūštāōn kaḏ ʾaḥīḏ šərāgā nahīrā."
+      },
+      {
+        "source": "John taught the crowd in the garden at sunrise with peace.",
+        "target": "Yōḥānnān ʾallep̄ kenšā bə gannəṯā bəṣap̄rā bəšəlāmā."
+      },
+      {
+        "source": "Mary called near the garden before evening in silence.",
+        "target": "Māryām qərā qurbā gannəṯā qəḏām ramšā bəšelyā."
+      },
+      {
+        "source": "the shepherd taught the crowd in the mountain with two faithful friends.",
+        "target": "rāʿyā ʾallep̄ kenšā bə ṭūrā ʿam tərēn rāḥmē mhaymnē."
+      }
+    ],
+    "source": "Peter walked to the harbor at sunrise with peace.",
+    "candidates": [
+      "Pētēros halēk̲ lə lmēnā bəṣap̄rā bəšəlāmā.",
+      "Yōḥānnān halēk̲ lə lmēnā bəṣap̄rā bəšəlāmā.",
+      "qaššīšā šəqal laḥmā lə nahrā kaḏ rūḥā šelyaṯ.",
+      "Pētēros halēk̲ lə."
+    ],
+    "expected": [
+      {
+        "total": 3.2056262981186023,
+        "residual": 3.2056262981186023,
+        "iso_profile": 2.421283276379109,
+        "bidi_echo": 0.7190162837505342,
+        "lexical_cons": 0.0,
+        "entity_guard": 0.0,
+        "half_order": 0.0,
+        "info_mass": -0.2850581179715755,
+        "fluency_floor": -0.0,
+        "clone_penalty": -0.0,
+        "rep_penalty": -0.0,
+        "source_max_idf": 5.0,
+        "diagnostics": []
+      },
+      {
+        "total": 1.386636785892061,
+        "residual": 1.386636785892061,
+        "iso_profile": 1.9158083653450015,
+        "bidi_echo": 0.5174066623051962,
+        "lexical_cons": 0.0,
+        "entity_guard": 0.0,
+        "half_order": 0.0,
+        "info_mass": -1.5529081926976303,
+        "fluency_floor": -0.18684030305657084,
+        "clone_penalty": -0.0,
+        "rep_penalty": -0.0,
+        "source_max_idf": 5.0,
+        "diagnostics": [
+          "too verbose / likely extra unsupported content"
+        ]
+      },
+      {
+        "total": -13.645130011708218,
+        "residual": -13.645130011708218,
+        "iso_profile": -1.4341021168231962,
+        "bidi_echo": -0.30051933228969574,
+        "lexical_cons": 0.0,
+        "entity_guard": 0.0,
+        "half_order": 0.0,
+        "info_mass": -2.0346339196402075,
+        "fluency_floor": -0.0,
+        "clone_penalty": -10.354455846548081,
+        "rep_penalty": -0.0,
+        "source_max_idf": 5.0,
+        "diagnostics": [
+          "over-copies an existing reference verse",
+          "too verbose / likely extra unsupported content"
+        ]
+      },
+      {
+        "total": 0.9246556789727235,
+        "residual": 0.9246556789727235,
+        "iso_profile": 1.236562488079071,
+        "bidi_echo": 0.41748829185962677,
+        "lexical_cons": 0.0,
+        "entity_guard": 0.0,
+        "half_order": 0.0,
+        "info_mass": -0.0,
+        "fluency_floor": -1.0290833926374745,
+        "clone_penalty": -0.0,
+        "rep_penalty": -0.0,
+        "source_max_idf": 5.0,
+        "diagnostics": []
+      }
+    ]
+  }
+}
