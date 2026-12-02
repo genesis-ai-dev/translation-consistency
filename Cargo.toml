@@ -9,7 +9,7 @@ resolver = "2"
 version = "1.2.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/frontierrnd/fast-iso"
+repository = "https://github.com/frontierrnd/translation-consistency"
 
 [profile.release]
 opt-level = "z"

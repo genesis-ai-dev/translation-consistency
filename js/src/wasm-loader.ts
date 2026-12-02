@@ -15,7 +15,7 @@ let initPromise: Promise<typeof wasmModule> | null = null;
  * - In **Browser / Web Workers / Vite / Webpack**: automatically loads the bundled `.wasm` asset.
  * - In **Node.js**: automatically reads the bundled `.wasm` file from disk.
  * - In **Cloudflare Workers / custom runtimes**: pass the imported `WebAssembly.Module` or bytes directly:
- *   `import wasm from "@frontierrnd/fast-iso/wasm"; await initWasm(wasm);`
+ *   `import wasm from "@frontierrnd/translation-consistency/wasm"; await initWasm(wasm);`
  */
 export function initWasm(input?: WasmInitInput): Promise<typeof wasmModule> {
   if (initPromise) return initPromise;

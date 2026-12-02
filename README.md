@@ -1,14 +1,20 @@
-# `@frontierrnd/fast-iso`
+# `@frontierrnd/translation-consistency`
 
-Sub-millisecond, zero-pretraining, script-blind **relational-geometry translation consistency scorer** (`FastIso v1.2`), written in Rust and compiled to WebAssembly.
+Sub-millisecond, zero-pretraining, script-blind **translation consistency & anomaly detection** powered by **relational geometry (`FastIso v1.2`)**, written in Rust and compiled to WebAssembly.
 
-Score draft translations, pick the best candidate (`FastIso + MBR` consensus + CPU glossary swaps), localize anomalous spans, and audit passage-level drift in **Browser Web Workers, Node.js, Tauri, or Edge runtimes** — using only the source text and the project's own checked translations.
+Score draft translations, flag likely human edits, pick the best candidate (`FastIso + MBR` consensus + CPU glossary swaps), localize anomalous spans, and audit passage-level drift in **Browser Web Workers, Node.js, Tauri, or Edge runtimes** — using only the source text and the project's own checked translations.
 
 - **Zero pretrained weights & zero GPU:** Works on any language or script (Latin, Syriac, vocalized Arabic, Indic, indigenous languages) via Unicode `L|M|N` tokenization and diacritic-stripped root skeletons.
-- **Tiny footprint:** ~150–250 KB gzipped `.wasm`, ~7–15 MB RAM per project (`indexCap = 1000`), `< 1.5 ms/candidate` scoring.
+- **Tiny footprint:** ~203 KB gzipped `.wasm`, ~7–15 MB RAM per project (`indexCap = 1000`), `< 1.0 ms/candidate` scoring.
 - **Explicit versioning with `"latest"` default:** Pin a version (`"1.2"`) for reproducible evaluations or omit it to track `"latest"`. Every score and serialized binary cache stamps its exact `engineVersion`.
 
 ---
+
+## Install
+
+```bash
+npm install @frontierrnd/translation-consistency
+```
 
 ## Quick Start
 
@@ -17,7 +23,7 @@ import {
   createScorer,
   deserializeScorer,
   peekSerializedVersion,
-} from "@frontierrnd/fast-iso";
+} from "@frontierrnd/translation-consistency";
 
 // 1. Fit once from your project's validated translations (defaults to version: "latest")
 const scorer = await createScorer(validatedPairs, {
@@ -26,7 +32,7 @@ const scorer = await createScorer(validatedPairs, {
   maxLexicalPairs: 12000,
 });
 
-// 2. Score a batch of LLM drafts (~1 ms/candidate)
+// 2. Score a batch of LLM drafts (~0.35–1.0 ms/candidate)
 const scores = scorer.scoreBatch(sourceText, drafts);
 // scores[i] -> { engineVersion: "1.2.0", total, residual, diagnostics, ... }
 
@@ -50,8 +56,8 @@ scorer.dispose();
 In browsers (Vite/Webpack/Web Workers) and Node.js, WASM loads automatically. In environments that disallow dynamic `fetch`/`fs` (like Cloudflare Workers), initialize once with the static WASM export:
 
 ```ts
-import { initWasm, createScorer } from "@frontierrnd/fast-iso";
-import wasmModule from "@frontierrnd/fast-iso/wasm";
+import { initWasm, createScorer } from "@frontierrnd/translation-consistency";
+import wasmModule from "@frontierrnd/translation-consistency/wasm";
 
 await initWasm(wasmModule);
 const scorer = await createScorer(validatedPairs);

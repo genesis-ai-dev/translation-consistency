@@ -3,7 +3,7 @@ name = "fast-iso-wasm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "WebAssembly bindings for @frontierrnd/fast-iso"
+description = "WebAssembly bindings for @frontierrnd/translation-consistency (FastIso v1.2)"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

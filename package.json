@@ -1,7 +1,12 @@
 {
-  "name": "@frontierrnd/fast-iso",
+  "name": "@frontierrnd/translation-consistency",
   "version": "1.2.0",
-  "description": "Sub-millisecond, zero-pretraining, script-blind relational-geometry translation consistency scorer (FastIso v1.2) compiled to WebAssembly.",
+  "description": "Sub-millisecond, zero-pretraining, script-blind relational-geometry translation consistency scorer and anomaly detector (FastIso v1.2) compiled to WebAssembly.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/frontierrnd/translation-consistency.git"
+  },
+  "homepage": "https://github.com/frontierrnd/translation-consistency#readme",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
