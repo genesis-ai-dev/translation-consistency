@@ -224,3 +224,115 @@ pub fn split_halves(text: &str) -> (String, String) {
     let mid = toks.len() / 2;
     (toks[..mid].join(" "), toks[mid..].join(" "))
 }
+
+/// Compact diacritic-stripped 4-char prefix or consonantal-skeleton key for OOV stem fallback.
+pub fn stem_key(word: &str) -> String {
+    let sk = strip_marks(word);
+    let base = if sk.chars().count() >= 4 { sk.as_str() } else { word };
+    let chars: Vec<char> = base.chars().collect();
+    if chars.len() >= 5 {
+        let mut out = String::with_capacity(18);
+        out.push_str("p:");
+        for &c in &chars[..4] {
+            out.push(c);
+        }
+        out
+    } else {
+        let mut out = String::with_capacity(2 + sk.len());
+        out.push_str("k:");
+        out.push_str(&sk);
+        out
+    }
+}
+
+/// Map common Unicode decimal digits (ASCII, Arabic-Indic, Extended Arabic-Indic, Devanagari, Bengali, etc.) to '0'..'9'.
+#[inline]
+fn normalize_decimal_digit(ch: char) -> Option<char> {
+    if ch.is_ascii_digit() {
+        return Some(ch);
+    }
+    if get_general_category(ch) != GeneralCategory::DecimalNumber {
+        return None;
+    }
+    let cp = ch as u32;
+    // Standard Unicode Nd blocks are contiguous 10-codepoint ranges 0..=9
+    const BASES: &[u32] = &[
+        0x0660, // Arabic-Indic
+        0x06F0, // Extended Arabic-Indic
+        0x0966, // Devanagari
+        0x09E6, // Bengali
+        0x0A66, // Gurmukhi
+        0x0AE6, // Gujarati
+        0x0B66, // Oriya
+        0x0BE6, // Tamil
+        0x0C66, // Telugu
+        0x0CE6, // Kannada
+        0x0D66, // Malayalam
+        0x0E50, // Thai
+        0x0ED0, // Lao
+        0x0F20, // Tibetan
+        0x1040, // Myanmar
+        0x17E0, // Khmer
+    ];
+    for &base in BASES {
+        if cp >= base && cp < base + 10 {
+            return char::from_u32('0' as u32 + (cp - base));
+        }
+    }
+    Some(ch)
+}
+
+/// Extract sorted, script-normalized decimal number tokens (e.g. "12", "١٢" -> "12").
+pub fn extract_numbers(text: &str) -> Vec<String> {
+    let mut nums = Vec::new();
+    let mut cur = String::new();
+    for ch in text.nfkc() {
+        if let Some(d) = normalize_decimal_digit(ch) {
+            cur.push(d);
+        } else if !cur.is_empty() {
+            // Trim leading zeros unless "0"
+            let trimmed = cur.trim_start_matches('0');
+            nums.push(if trimmed.is_empty() { "0".to_string() } else { trimmed.to_string() });
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        let trimmed = cur.trim_start_matches('0');
+        nums.push(if trimmed.is_empty() { "0".to_string() } else { trimmed.to_string() });
+    }
+    nums.sort_unstable();
+    nums
+}
+
+/// Detect interrogative punctuation across scripts (?, ؟, ¿, or Greek/Armenian trailing ; / ;).
+pub fn has_question(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.chars().any(|c| matches!(c, '?' | '؟' | '¿' | '՞' | ';')) {
+        return true;
+    }
+    // Greek question mark is often encoded as ASCII ';' at the end of a clause/sentence
+    if trimmed.ends_with(';') || trimmed.ends_with('؛') {
+        // Only treat trailing ';' as question if text contains Greek script chars
+        return trimmed.chars().any(|c| ('\u{0370}'..='\u{03FF}').contains(&c) || ('\u{1F00}'..='\u{1FFF}').contains(&c));
+    }
+    false
+}
+
+/// Detect exclamatory punctuation across scripts (!, ¡).
+pub fn has_exclam(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '!' | '¡' | '՜'))
+}
+
+/// True if two words differ ONLY by a single-character prefix or suffix (valid inflection/morphology, not an internal typo).
+pub fn is_affix_only_edit(a: &str, b: &str) -> bool {
+    let la = a.chars().count();
+    let lb = b.chars().count();
+    if la.abs_diff(lb) != 1 {
+        return false;
+    }
+    let (sh, lg) = if la < lb { (a, b) } else { (b, a) };
+    lg.starts_with(sh) || lg.ends_with(sh)
+}

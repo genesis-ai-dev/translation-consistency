@@ -4,10 +4,10 @@ import type { WasmFastIso } from "./wasm/fast_iso_wasm.js";
 export { initWasm, type WasmInitInput };
 
 /** Current default engine version resolved by `"latest"`. */
-export const LATEST_VERSION = "1.2.0" as const;
+export const LATEST_VERSION = "2.0.0" as const;
 
 /** All version selectors accepted by `createScorer` and `deserializeScorer`. */
-export const SUPPORTED_VERSIONS = ["latest", "1.2", "1.2.0"] as const;
+export const SUPPORTED_VERSIONS = ["latest", "1.2", "1.2.0", "2.0", "2.0.0"] as const;
 
 export type VersionSelector = (typeof SUPPORTED_VERSIONS)[number] | (string & {});
 
@@ -17,7 +17,7 @@ export interface ParallelPair {
 }
 
 export interface FitOptions {
-  /** Engine version to use. Defaults to `"latest"` (`"1.2.0"`). Pin e.g. `"1.2"` for reproducible evals. */
+  /** Engine version to use. Defaults to `"latest"` (`"2.0.0"`). Pin e.g. `"1.2"` or `"2.0"` for reproducible evals. */
   version?: VersionSelector;
   /** Run out-of-fold per-project calibration and 5-feature Ridge source-difficulty residualizer. Default: `true`. */
   fitCal?: boolean;
@@ -55,6 +55,10 @@ export interface ScoreBreakdown {
   repPenalty: number;
   sourceMaxIdf: number;
   diagnostics: string[];
+  /** Localized conformal p-value in `(0, 1]` (v2.0+ only). Lower = more anomalous. */
+  conformalP?: number;
+  /** Per-lens guide-star standardized z-scores `[geo, subIbm, uotMass, uotOrder, parity, dualAlien, surface, infoFlu]` (v2.0+ only). */
+  lensZ?: number[];
 }
 
 export interface PickBestOptions {
@@ -155,6 +159,16 @@ export interface PassageDriftReport {
   flaggedVerses: number[];
   verseIsoScores: number[];
   worstSeams: SeamGap[];
+  /** Multi-scale `W=1` + `W=3` context-shunted verse scores (v2.0+). */
+  shuntedVerseScores?: number[];
+  /** Adjacent-neighbor target bleed excess `max(0, sim_T(i, i±1) - sim_S(i, i±1))` (v2.0+). */
+  contextBleedScores?: number[];
+  /** Local sliding-window (±2) relational matrix divergence `mean |sim_T(i,j) - sim_S(i,j)|` (v2.0+). */
+  localMatrixDivergence?: number[];
+  /** Sliding-window (±5) local-vs-global in-language Zipfian burstiness divergence (v2.0+). */
+  burstinessDivergence?: number[];
+  /** Verse indices where isolated `W=1` looks anomalous yet `W=3` snaps back to normal (likely harmless boundary shift). */
+  boundaryShiftIndices?: number[];
 }
 
 function mapBreakdown(raw: any): ScoreBreakdown {
@@ -173,6 +187,8 @@ function mapBreakdown(raw: any): ScoreBreakdown {
     repPenalty: raw.rep_penalty,
     sourceMaxIdf: raw.source_max_idf,
     diagnostics: raw.diagnostics ?? [],
+    ...(raw.conformal_p !== undefined ? { conformalP: raw.conformal_p } : {}),
+    ...(raw.lens_z !== undefined ? { lensZ: Array.from(raw.lens_z) } : {}),
   };
 }
 
@@ -324,6 +340,11 @@ export class FastIsoScorer {
         rightIndex: s.right_index,
         gap: s.gap,
       })),
+      ...(Array.isArray(raw.shunted_verse_scores) ? { shuntedVerseScores: raw.shunted_verse_scores } : {}),
+      ...(Array.isArray(raw.context_bleed_scores) ? { contextBleedScores: raw.context_bleed_scores } : {}),
+      ...(Array.isArray(raw.local_matrix_divergence) ? { localMatrixDivergence: raw.local_matrix_divergence } : {}),
+      ...(Array.isArray(raw.burstiness_divergence) ? { burstinessDivergence: raw.burstiness_divergence } : {}),
+      ...(Array.isArray(raw.boundary_shift_indices) ? { boundaryShiftIndices: raw.boundary_shift_indices } : {}),
     };
   }
 

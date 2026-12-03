@@ -56,6 +56,12 @@ pub struct ScoreBreakdown {
     pub rep_penalty: f64,
     pub source_max_idf: f64,
     pub diagnostics: Vec<String>,
+    /// Localized conformal p-value in `(0, 1]` (populated by `FastIso v2.0+`). Lower = more anomalous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conformal_p: Option<f64>,
+    /// Per-lens guide-star standardized z-scores (v2.0+: `[geo, sub_ibm, uot_mass, uot_order, parity, dual_alien, surface, info_flu, triang]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lens_z: Option<Vec<f64>>,
 }
 
 #[derive(Debug, Clone)]
@@ -86,6 +92,9 @@ struct RawFeatures {
     src_top5_sim: f64,
     src_mean_idf: f64,
     src_max_idf: f64,
+    /// Indirect triangulation bearing (v2.0+ only; unused by v1.2):
+    /// subword-safe back-projection + forward-projection + symmetric reciprocal-rank echolocation.
+    triang_score: f64,
     is_empty: bool,
 }
 
@@ -319,6 +328,20 @@ impl FastIsoV12 {
             .iter()
             .filter(|r| !r.source.trim().is_empty() && !r.target.trim().is_empty())
             .collect();
+        Self::fit_internal(&all_rows, &all_rows, opts.fit_cal, opts.max_cal, opts.index_cap, opts.max_lexical_pairs).0
+    }
+
+    /// Fit `FastIsoV12` and also return the exact out-of-fold calibration tuples
+    /// `(pair, breakdown, src_diff_vec_5d, triang_score)` computed during calibration so `FastIsoV20`
+    /// never has to refit `FastSubwordIBM1` a second time.
+    pub(crate) fn fit_with_oof(
+        pairs: &[ParallelPair],
+        opts: &FitOptions,
+    ) -> (Self, Vec<(ParallelPair, ScoreBreakdown, [f64; 5], f64)>) {
+        let all_rows: Vec<&ParallelPair> = pairs
+            .iter()
+            .filter(|r| !r.source.trim().is_empty() && !r.target.trim().is_empty())
+            .collect();
         Self::fit_internal(&all_rows, &all_rows, opts.fit_cal, opts.max_cal, opts.index_cap, opts.max_lexical_pairs)
     }
 
@@ -329,7 +352,7 @@ impl FastIsoV12 {
         max_cal: usize,
         index_cap: Option<usize>,
         max_lexical_pairs: usize,
-    ) -> Self {
+    ) -> (Self, Vec<(ParallelPair, ScoreBreakdown, [f64; 5], f64)>) {
         let idx_rows: Vec<&ParallelPair> = match index_cap {
             Some(cap) if all_rows.len() > cap && cap > 0 => {
                 let step = all_rows.len() as f64 / cap as f64;
@@ -397,6 +420,8 @@ impl FastIsoV12 {
             diff_feat_sd: None,
         };
 
+        let mut oof_records: Vec<(ParallelPair, ScoreBreakdown, [f64; 5], f64)> = Vec::new();
+
         if fit_cal && n_corpus >= 80 {
             let cal_n = max_cal.min((n_corpus / 8).max(24));
             let step = n_corpus as f64 / cal_n as f64;
@@ -419,7 +444,7 @@ impl FastIsoV12 {
                 .filter(|r| !cal_src_set.contains(r.source.as_str()))
                 .collect();
 
-            let sub = Self::fit_internal(&train_idx, &train_lex, false, max_cal, None, max_lexical_pairs);
+            let (sub, _) = Self::fit_internal(&train_idx, &train_lex, false, max_cal, None, max_lexical_pairs);
             let raw_list: Vec<RawFeatures> = cal_rows
                 .iter()
                 .map(|r| sub.raw_batch(&r.source, &[r.target.as_str()]).into_iter().next().unwrap())
@@ -436,7 +461,8 @@ impl FastIsoV12 {
             }
 
             // Fit 5-feature Ridge baseline E[total | source_difficulty]
-            let cal_totals: Vec<f64> = raw_list.iter().map(|r| scorer.combine_raw(r).total).collect();
+            let cal_bds: Vec<ScoreBreakdown> = raw_list.iter().map(|r| scorer.combine_raw(r)).collect();
+            let cal_totals: Vec<f64> = cal_bds.iter().map(|b| b.total).collect();
             let x_diff: Vec<[f64; 5]> = raw_list.iter().map(|r| r.source_diff_vec()).collect();
             let mut f_mu = [0.0f64; 5];
             let mut f_sd = [1.0f64; 5];
@@ -470,6 +496,15 @@ impl FastIsoV12 {
                 scorer.diff_feat_mu = Some(f_mu);
                 scorer.diff_feat_sd = Some(f_sd);
             }
+
+            for (((pair, bd), dv), raw) in cal_rows
+                .into_iter()
+                .zip(cal_bds.into_iter())
+                .zip(x_diff.into_iter())
+                .zip(raw_list.iter())
+            {
+                oof_records.push((pair.clone(), bd, dv, raw.triang_score));
+            }
         } else if fit_cal && n_corpus >= 6 {
             let mut ratios = Vec::with_capacity(n_corpus);
             let mut bpcs = Vec::with_capacity(n_corpus);
@@ -501,7 +536,7 @@ impl FastIsoV12 {
             scorer.cal_q98.insert("bi_rep_diff".to_string(), percentile_linear(&b_reps, 98.0));
         }
 
-        scorer
+        (scorer, oof_records)
     }
 
     pub fn rebuild_transient_indexes(&mut self) {
@@ -624,16 +659,42 @@ impl FastIsoV12 {
                 - mean(&self.wvec_t.dot_rows(&vt_w, &self.contrast_idx));
 
             let sim_t_full = self.vec_t.dot_all(&vt_c);
-            let (rev_echo_c, top1_tgt_sim, top1_src_at_t, clone_gap) = if n > 0 {
+            let (rev_echo_c, top1_tgt_sim, top1_src_at_t, clone_gap, triang_score) = if n > 0 {
                 let top_t = top_k_indices(&sim_t_full, k_rev);
                 let rev = top_t.iter().map(|&i| sim_s[i]).sum::<f64>() / top_t.len() as f64 - neg_s_mean;
                 let t1_idx = top_t[0];
                 let t1_sim = sim_t_full[t1_idx];
                 let s_at_t1 = sim_s[t1_idx];
                 let cg = t1_sim - max_sim_s.max(s_at_t1);
-                (rev, t1_sim, s_at_t1, cg)
+
+                // Strictly indirect triangulation bearings (reusing already-computed sim_s, sim_t_full, top_s, top_t):
+                // 1) Reverse Bearing (T_top5 -> S_top5 -> covers actual source x in char 3-5gram space)
+                let k_bp = 5usize.min(top_t.len());
+                let back_proj = self.vec_s.union_coverage(&vs_c, &top_t[..k_bp]);
+                // 2) Forward Bearing (S_top5 -> T_top5 -> covers candidate y in char 3-5gram space)
+                let k_fp = 5usize.min(top_s.len());
+                let fwd_proj = self.vec_t.union_coverage(&vt_c, &top_s[..k_fp]);
+                // 3) Symmetric Reciprocal-Rank Echolocation (hubness-free MRR in O(8 * n), zero sort!)
+                let k_rr = 8usize.min(top_s.len()).min(top_t.len());
+                let mut mrr_st = 0.0f64;
+                let mut mrr_ts = 0.0f64;
+                for r in 0..k_rr {
+                    let s_id = top_s[r];
+                    let tv = sim_t_full[s_id];
+                    let rank_t = 1usize + sim_t_full.iter().filter(|&&v| v > tv).count();
+                    mrr_st += 1.0 / (2.0 + rank_t as f64);
+
+                    let t_id = top_t[r];
+                    let sv = sim_s[t_id];
+                    let rank_s = 1usize + sim_s.iter().filter(|&&v| v > sv).count();
+                    mrr_ts += 1.0 / (2.0 + rank_s as f64);
+                }
+                let rr_echo = if k_rr > 0 { 0.5 * (mrr_st + mrr_ts) / k_rr as f64 } else { 0.0 };
+                let tri = 0.55 * back_proj + 0.25 * fwd_proj + 0.90 * rr_echo;
+
+                (rev, t1_sim, s_at_t1, cg, tri)
             } else {
-                (0.0, 0.0, 0.0, 0.0)
+                (0.0, 0.0, 0.0, 0.0, 0.0)
             };
 
             let tt = tokenize(cand);
@@ -675,6 +736,7 @@ impl FastIsoV12 {
                 src_top5_sim: top5_sim_s,
                 src_mean_idf,
                 src_max_idf,
+                triang_score,
                 is_empty: cand.trim().is_empty(),
             });
         }
@@ -797,14 +859,21 @@ impl FastIsoV12 {
             rep_penalty: rep_pen,
             source_max_idf: r.src_max_idf,
             diagnostics,
+            conformal_p: None,
+            lens_z: None,
         }
     }
 
     pub fn score_batch(&self, source: &str, candidates: &[&str]) -> Vec<ScoreBreakdown> {
+        self.score_batch_with_diff(source, candidates).into_iter().map(|(bd, _, _)| bd).collect()
+    }
+
+    pub(crate) fn score_batch_with_diff(&self, source: &str, candidates: &[&str]) -> Vec<(ScoreBreakdown, [f64; 5], f64)> {
         let raws = self.raw_batch(source, candidates);
         raws.iter()
             .map(|r| {
-                if r.is_empty {
+                let dv = r.source_diff_vec();
+                let bd = if r.is_empty {
                     ScoreBreakdown {
                         engine_version: self.engine_version.clone(),
                         total: -15.0,
@@ -820,10 +889,13 @@ impl FastIsoV12 {
                         rep_penalty: 0.0,
                         source_max_idf: r.src_max_idf,
                         diagnostics: vec!["empty output".to_string()],
+                        conformal_p: None,
+                        lens_z: None,
                     }
                 } else {
                     self.combine_raw(r)
-                }
+                };
+                (bd, dv, r.triang_score)
             })
             .collect()
     }

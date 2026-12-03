@@ -1,7 +1,7 @@
 {
   "name": "@frontierrnd/translation-consistency",
-  "version": "1.2.0",
-  "description": "Sub-millisecond, zero-pretraining, script-blind relational-geometry translation consistency scorer and anomaly detector (FastIso v1.2) compiled to WebAssembly.",
+  "version": "2.0.0",
+  "description": "Sub-millisecond, zero-pretraining, script-blind multi-lens translation consistency scorer and anomaly detector (FastIso v2.0, with pinned v1.2 parity) compiled to WebAssembly.",
   "repository": {
     "type": "git",
     "url": "https://github.com/frontierrnd/translation-consistency.git"
@@ -19,7 +19,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build:wasm": "wasm-pack build crates/fast-iso-wasm --target web --release --out-dir ../../dist/wasm --out-name fast_iso_wasm && rm -f dist/wasm/.gitignore dist/wasm/package.json",

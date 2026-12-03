@@ -26,13 +26,14 @@ function assertClose(label, got, exp, tol = 2e-3) {
 }
 
 test("WASM golden parity with Python FastIso v1.2 (full + small corpus)", async () => {
-  assert.equal(LATEST_VERSION, fixture.engine_version);
+  assert.equal(LATEST_VERSION, "2.0.0");
   assert.ok(SUPPORTED_VERSIONS.includes("latest"));
   assert.ok(SUPPORTED_VERSIONS.includes("1.2"));
+  assert.ok(SUPPORTED_VERSIONS.includes("2.0"));
 
   const t0 = performance.now();
   const scorer = await createScorer(fixture.full_case.pairs, {
-    version: "latest",
+    version: "1.2",
   });
   const fitMs = performance.now() - t0;
 
@@ -133,7 +134,7 @@ test("pickBest, glossary extraction, span localization, passage drift, and chrfP
     fixture.full_case.candidates,
     { isoWeight: 0.45, glossarySwap: true, stitch: true },
   );
-  assert.equal(picked.engineVersion, "1.2.0");
+  assert.equal(picked.engineVersion, LATEST_VERSION);
   assert.equal(picked.bestIndex, 0);
   assert.equal(picked.bestText, fixture.full_case.candidates[0]);
 
@@ -148,7 +149,7 @@ test("pickBest, glossary extraction, span localization, passage drift, and chrfP
     fixture.full_case.source,
     fixture.full_case.candidates[1],
   );
-  assert.equal(report.engineVersion, "1.2.0");
+  assert.equal(report.engineVersion, LATEST_VERSION);
   assert.ok(report.foreignTokens.length > 0);
   assert.equal(report.foreignTokens[0].tokenIndex, 0);
   assert.ok(report.safeMaskedTemplate?.startsWith("[___]"));
@@ -171,10 +172,15 @@ test("pickBest, glossary extraction, span localization, passage drift, and chrfP
     "rāʿyā ʾallep̄ kenšā bə ṭūrā wəḇārek̲ ṭəlāyē.",
   ];
   const drift = scorer.scanPassageDrift(pSrcs, pTgts);
-  assert.equal(drift.engineVersion, "1.2.0");
+  assert.equal(drift.engineVersion, LATEST_VERSION);
   assert.ok(drift.transitionIso > 0.7);
   assert.equal(drift.termSplits.length, 0);
   assert.equal(drift.termConsistencyRate, 1);
+  assert.ok(Array.isArray(drift.shuntedVerseScores) && drift.shuntedVerseScores.length === 6);
+  assert.ok(Array.isArray(drift.contextBleedScores) && drift.contextBleedScores.length === 6);
+  assert.ok(Array.isArray(drift.localMatrixDivergence) && drift.localMatrixDivergence.length === 6);
+  assert.ok(Array.isArray(drift.burstinessDivergence) && drift.burstinessDivergence.length === 6);
+  assert.ok(Array.isArray(drift.boundaryShiftIndices));
 
   // Pure-WASM chrF++ sanity
   assert.equal(await chrfPP("hello world", "hello world"), 100);
@@ -183,4 +189,63 @@ test("pickBest, glossary extraction, span localization, passage drift, and chrfP
   assert.ok(partial > 20 && partial < 80);
 
   scorer.dispose();
+});
+
+test("FastIso v2.0 multi-lens scoring, conformalP, digit/typo/order alarms, cold-start, and serialization", async () => {
+  assert.ok(SUPPORTED_VERSIONS.includes("2.0"));
+  const scorer = await createScorer(fixture.full_case.pairs, { version: "2.0" });
+  assert.equal(scorer.engineVersion, "2.0.0");
+
+  const scores = scorer.scoreBatch(fixture.full_case.source, fixture.full_case.candidates);
+  assert.equal(scores.length, fixture.full_case.candidates.length);
+  assert.equal(scores[0].engineVersion, "2.0.0");
+  assert.ok(typeof scores[0].conformalP === "number" && scores[0].conformalP > 0 && scores[0].conformalP <= 1);
+  assert.ok(Array.isArray(scores[0].lensZ) && scores[0].lensZ.length === 10);
+
+  // Clean gold (index 0) must outscore every corrupted candidate on both total and residual
+  for (let i = 1; i < scores.length; i++) {
+    assert.ok(scores[0].total > scores[i].total, `v2.0 total: clean <= corrupt[${i}]`);
+    assert.ok(scores[0].residual > scores[i].residual, `v2.0 residual: clean <= corrupt[${i}]`);
+  }
+
+  // Number mismatch detection
+  const numScores = scorer.scoreBatch("Peter walked 12 miles to the harbor.", [
+    "Pētēros halēk̲ 12 lə lmēnā.",
+    "Pētēros halēk̲ 40 lə lmēnā.",
+  ]);
+  assert.ok(numScores[0].residual > numScores[1].residual);
+  assert.ok(numScores[1].diagnostics.some((d) => d.includes("number or digit mismatch")));
+
+  // Untranslated source-language bleed & foreign target alphabet detection
+  const bleedScores = scorer.scoreBatch("Peter walked to the harbor at sunrise.", [
+    "Pētēros halēk̲ lə lmēnā bəṣap̄rā.",
+    "Pētēros walked to harbor bəṣap̄rā.",
+    "Pētēros halēk̲ lə lmēnā ## [unclosed",
+  ]);
+  assert.ok(bleedScores[0].residual > bleedScores[1].residual);
+  assert.ok(bleedScores[1].diagnostics.some((d) => d.includes("untranslated source word")));
+  assert.ok(bleedScores[0].residual > bleedScores[2].residual);
+  assert.ok(bleedScores[2].diagnostics.some((d) => d.includes("outside project target alphabet")));
+
+  // Binary roundtrip & version isolation (v2.0 blob rejected by v1.2 selector)
+  const blob = scorer.serialize();
+  assert.equal(await peekSerializedVersion(blob), "2.0.0");
+  assert.equal(await deserializeScorer(blob, { version: "1.2" }), null);
+  const restored = await deserializeScorer(blob, { version: "2.0" });
+  assert.ok(restored !== null);
+  const scores2 = restored.scoreBatch(fixture.full_case.source, fixture.full_case.candidates);
+  for (let i = 0; i < scores.length; i++) {
+    assertClose(`v20 roundtrip[${i}].residual`, scores2[i].residual, scores[i].residual, 1e-12);
+    assertClose(`v20 roundtrip[${i}].conformalP`, scores2[i].conformalP, scores[i].conformalP, 1e-12);
+  }
+
+  // Cold-start (< 80 pairs) works cleanly with conformalP
+  const small = await createScorer(fixture.small_case.pairs, { version: "2.0" });
+  const sGot = small.scoreBatch(fixture.small_case.source, fixture.small_case.candidates);
+  assert.ok(sGot[0].total > sGot[1].total);
+  assert.ok(typeof sGot[0].conformalP === "number");
+
+  scorer.dispose();
+  restored.dispose();
+  small.dispose();
 });

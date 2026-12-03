@@ -309,4 +309,34 @@ impl TfidfMatrix {
     pub fn dot_rows(&self, q: &SparseRow, rows: &[usize]) -> Vec<f64> {
         rows.iter().map(|&r| self.dot_row(q, r)).collect()
     }
+
+    /// Subword/feature-universal TF-IDF-weighted fraction of query `q`'s features
+    /// covered by the union of indexed rows `doc_ids`. Strictly in-language and O(|q| * |doc_ids| * log(row_len)).
+    pub fn union_coverage(&self, q: &SparseRow, doc_ids: &[usize]) -> f64 {
+        if q.indices.is_empty() || doc_ids.is_empty() {
+            return 0.0;
+        }
+        let mut cov_w = 0.0f64;
+        let mut tot_w = 0.0f64;
+        for (&feat, &val) in q.indices.iter().zip(q.values.iter()) {
+            let w = (val as f64).abs();
+            tot_w += w;
+            let mut hit = false;
+            for &r in doc_ids {
+                if r >= self.n_rows {
+                    continue;
+                }
+                let start = self.row_ptr[r] as usize;
+                let end = self.row_ptr[r + 1] as usize;
+                if self.col_idx[start..end].binary_search(&feat).is_ok() {
+                    hit = true;
+                    break;
+                }
+            }
+            if hit {
+                cov_w += w;
+            }
+        }
+        if tot_w > 1e-12 { cov_w / tot_w } else { 0.0 }
+    }
 }

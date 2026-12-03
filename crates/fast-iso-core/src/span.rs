@@ -741,6 +741,21 @@ pub struct PassageDriftReport {
     pub flagged_verses: Vec<usize>,
     pub verse_iso_scores: Vec<f64>,
     pub worst_seams: Vec<SeamGap>,
+    /// Multi-scale `W=1` + `W=3` context-shunted verse scores (v2.0+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shunted_verse_scores: Option<Vec<f64>>,
+    /// Adjacent-neighbor target bleed excess `max(0, sim_T(i, i±1) - sim_S(i, i±1))` (v2.0+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_bleed_scores: Option<Vec<f64>>,
+    /// Local sliding-window (±2) relational matrix divergence `mean |sim_T(i,j) - sim_S(i,j)|` (v2.0+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_matrix_divergence: Option<Vec<f64>>,
+    /// Sliding-window (±5) local-vs-global in-language Zipfian burstiness divergence (v2.0+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub burstiness_divergence: Option<Vec<f64>>,
+    /// Verse indices where isolated `W=1` looks anomalous yet `W=3` snaps back to normal (likely harmless boundary shift).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boundary_shift_indices: Option<Vec<usize>>,
 }
 
 pub fn scan_passage_drift(
@@ -760,6 +775,11 @@ pub fn scan_passage_drift(
             flagged_verses: Vec::new(),
             verse_iso_scores: Vec::new(),
             worst_seams: Vec::new(),
+            shunted_verse_scores: None,
+            context_bleed_scores: None,
+            local_matrix_divergence: None,
+            burstiness_divergence: None,
+            boundary_shift_indices: None,
         };
     }
 
@@ -932,5 +952,10 @@ pub fn scan_passage_drift(
         flagged_verses: flagged,
         verse_iso_scores: v_totals,
         worst_seams,
+        shunted_verse_scores: None,
+        context_bleed_scores: None,
+        local_matrix_divergence: None,
+        burstiness_divergence: None,
+        boundary_shift_indices: None,
     }
 }
