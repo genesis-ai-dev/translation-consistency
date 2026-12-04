@@ -336,3 +336,119 @@ pub fn is_affix_only_edit(a: &str, b: &str) -> bool {
     let (sh, lg) = if la < lb { (a, b) } else { (b, a) };
     lg.starts_with(sh) || lg.ends_with(sh)
 }
+
+/// Universal, script-blind morphological subword views for a single already-casefolded word.
+/// Covers analytic, fusional (Greek/Russian/Latin 3-4 char stems like θεοῦ/θεόν -> p3:θεο),
+/// prefix-inflected/Semitic/Bantu (Hebrew ויאמר/אמר -> s3:אמר, Swahili alisema/watasema -> s4:sema),
+/// agglutinative suffixing (Turkish/Quechua/Finnish), and circumfixed/polysynthetic roots (m4).
+pub fn word_morph_views_universal(w: &str) -> Vec<String> {
+    let mut out = Vec::with_capacity(8);
+    if w.is_empty() {
+        return out;
+    }
+    let sk = strip_marks(w);
+    let base = if !sk.is_empty() { sk.as_str() } else { w };
+    let chars: Vec<char> = base.chars().collect();
+    let len = chars.len();
+
+    if !sk.is_empty() && sk != w && len >= 2 {
+        let mut k = String::with_capacity(2 + sk.len());
+        k.push_str("k:");
+        k.push_str(&sk);
+        out.push(k);
+    }
+    if len >= 3 {
+        let mut p3 = String::with_capacity(15);
+        p3.push_str("p3:");
+        for &c in &chars[..3] {
+            p3.push(c);
+        }
+        out.push(p3);
+
+        let mut s3 = String::with_capacity(15);
+        s3.push_str("s3:");
+        for &c in &chars[len - 3..] {
+            s3.push(c);
+        }
+        out.push(s3);
+    }
+    if len >= 5 {
+        let mut p4 = String::with_capacity(19);
+        p4.push_str("p4:");
+        for &c in &chars[..4] {
+            p4.push(c);
+        }
+        out.push(p4);
+
+        let mut s4 = String::with_capacity(19);
+        s4.push_str("s4:");
+        for &c in &chars[len - 4..] {
+            s4.push(c);
+        }
+        out.push(s4);
+
+        // Interior 3-char root slice for circumfixed words (Semitic prefix+root+suffix like ב-ארץ-ו,
+        // Bantu/Tagalog/Austronesian infixes/circumfixes)
+        let mid = len / 2;
+        let lo3 = mid.saturating_sub(1);
+        let hi3 = (lo3 + 3).min(len);
+        if hi3 - lo3 == 3 && lo3 > 0 && hi3 < len {
+            let mut m3 = String::with_capacity(15);
+            m3.push_str("m3:");
+            for &c in &chars[lo3..hi3] {
+                m3.push(c);
+            }
+            out.push(m3);
+        }
+    }
+    if len >= 7 {
+        let mid = len / 2;
+        let lo = mid.saturating_sub(2);
+        let hi = (lo + 4).min(len);
+        if hi - lo == 4 {
+            let mut m4 = String::with_capacity(19);
+            m4.push_str("m4:");
+            for &c in &chars[lo..hi] {
+                m4.push(c);
+            }
+            out.push(m4);
+        }
+    }
+    out
+}
+
+/// Zero-dependency coarse Unicode script family ID for letter characters (0 = non-letter / common).
+/// Used strictly to separate genuine foreign-script character leaks (e.g. Greek in Latin, Latin in Devanagari)
+/// from rare native letters (like 'q' or 'z' in a small Latin corpus).
+#[inline]
+pub fn char_script_id(ch: char) -> u8 {
+    let cp = ch as u32;
+    match cp {
+        0x0041..=0x005A | 0x0061..=0x007A | 0x00C0..=0x024F | 0x1E00..=0x1EFF => 1, // Latin
+        0x0370..=0x03FF | 0x1F00..=0x1FFF => 2,                                     // Greek
+        0x0400..=0x052F | 0x2DE0..=0x2DFF | 0xA640..=0xA69F => 3,                   // Cyrillic
+        0x0530..=0x058F => 4,                                                       // Armenian
+        0x0590..=0x05FF => 5,                                                       // Hebrew
+        0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF => 6,                   // Arabic
+        0x0700..=0x074F => 7,                                                       // Syriac
+        0x0900..=0x097F => 8,                                                       // Devanagari
+        0x0980..=0x09FF => 9,                                                       // Bengali
+        0x0A00..=0x0A7F => 10,                                                      // Gurmukhi
+        0x0A80..=0x0AFF => 11,                                                      // Gujarati
+        0x0B00..=0x0B7F => 12,                                                      // Oriya
+        0x0B80..=0x0BFF => 13,                                                      // Tamil
+        0x0C00..=0x0C7F => 14,                                                      // Telugu
+        0x0C80..=0x0CFF => 15,                                                      // Kannada
+        0x0D00..=0x0D7F => 16,                                                      // Malayalam
+        0x0E00..=0x0E7F => 17,                                                      // Thai
+        0x0E80..=0x0EFF => 18,                                                      // Lao
+        0x0F00..=0x0FFF => 19,                                                      // Tibetan
+        0x1000..=0x109F => 20,                                                      // Myanmar
+        0x10A0..=0x10FF => 21,                                                      // Georgian
+        0x1200..=0x137F => 22,                                                      // Ethiopic
+        0x1780..=0x17FF => 23,                                                      // Khmer
+        0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF => 24,                  // CJK/Kana
+        0xAC00..=0xD7AF | 0x1100..=0x11FF => 25,                                    // Hangul
+        _ => 0,
+    }
+}

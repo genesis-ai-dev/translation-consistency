@@ -23,10 +23,10 @@ pub use span::{
 };
 
 pub const LATEST_VERSION: &str = ENGINE_VERSION_V20;
-pub const SUPPORTED_VERSIONS: &[&str] = &["1.2", "1.2.0", "2.0", "2.0.0"];
+pub const SUPPORTED_VERSIONS: &[&str] = &["1.2", "1.2.0", "2.0", "2.0.0", "2.1", "2.1.0"];
 
 const MAGIC: &[u8; 4] = b"FISO";
-const BINARY_FORMAT_VERSION: u16 = 1;
+const BINARY_FORMAT_VERSION: u16 = 2;
 
 #[derive(Debug, Clone)]
 pub enum FastIsoError {
@@ -40,7 +40,7 @@ impl fmt::Display for FastIsoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedVersion(v) => {
-                write!(f, "unsupported FastIso version '{v}' (supported: 'latest', '1.2', '1.2.0', '2.0', '2.0.0')")
+                write!(f, "unsupported FastIso version '{v}' (supported: 'latest', '1.2', '1.2.0', '2.0', '2.0.0', '2.1', '2.1.0')")
             }
             Self::InvalidBinary(msg) => write!(f, "invalid FastIso binary blob: {msg}"),
             Self::VersionMismatch { found, expected } => {
@@ -58,7 +58,7 @@ pub fn resolve_version(selector: &str) -> Result<&'static str, FastIsoError> {
     match selector.trim() {
         "" | "latest" => Ok(LATEST_VERSION),
         "1.2" | "1.2.0" => Ok(ENGINE_VERSION_V12),
-        "2.0" | "2.0.0" => Ok(ENGINE_VERSION_V20),
+        "2.0" | "2.0.0" | "2.1" | "2.1.0" => Ok(ENGINE_VERSION_V20),
         other => Err(FastIsoError::UnsupportedVersion(other.to_string())),
     }
 }
@@ -424,7 +424,7 @@ mod tests {
 
         // Binary roundtrip must be bit-identical and version-checked
         let blob = scorer.serialize().unwrap();
-        assert_eq!(FastIso::peek_serialized_version(&blob).unwrap(), "2.0.0");
+        assert_eq!(FastIso::peek_serialized_version(&blob).unwrap(), "2.1.0");
         assert!(FastIso::deserialize(&blob, "1.2").is_err());
         let restored = FastIso::deserialize(&blob, "2.0").unwrap();
         let scores2 = restored.score_batch(&fix.full_case.source, &c_refs);
@@ -447,5 +447,119 @@ mod tests {
         let s_scores = small.score_batch(&fix.small_case.source, &sc_refs);
         assert!(s_scores[0].total > s_scores[1].total);
         assert!(s_scores[0].conformal_p.is_some());
+    }
+
+    #[test]
+    fn v20_trust_calibrated_spans_and_universal_morphology() {
+        // Realistic cold-start Greek->English corpus (20 distinct verses) where θεοῦ (genitive) appears often
+        // while θεόν (accusative) and σκηνοπηγία (hapax) never appeared in training.
+        let raw_pairs = [
+            ("ὁ ἄρτος τοῦ θεοῦ ἐστιν ὁ καταβαίνων ἐκ τοῦ οὐρανοῦ.", "The bread of God is the one who comes down from heaven."),
+            ("οὗτος ἐστιν ὁ υἱὸς τοῦ θεοῦ ὁ ζῶν.", "This is the living Son of God."),
+            ("οἱ μαθηταὶ ἐπίστευσαν εἰς τὸν λόγον τοῦ θεοῦ.", "The disciples believed in the word of God."),
+            ("ἔργον τοῦ θεοῦ ἐστιν ἵνα πιστεύητε εἰς ὃν ἀπέστειλεν.", "The work of God is that you believe in the one he sent."),
+            ("ὁ Ἰησοῦς εἶπεν τοῖς μαθηταῖς αὐτοῦ περὶ τῆς ζωῆς.", "Jesus spoke to his disciples about eternal life."),
+            ("πολλοὶ ἐκ τοῦ ὄχλου ἤκουσαν τοὺς λόγους αὐτοῦ.", "Many from the crowd heard his words."),
+            ("μετὰ ταῦτα ἀπῆλθεν ὁ Ἰησοῦς πέραν τῆς θαλάσσης.", "After these things Jesus went across the sea."),
+            ("ἠκολούθει δὲ αὐτῷ ὄχλος πολύς ὅτι ἐθεώρουν τὰ σημεῖα.", "A large crowd followed him because they saw the signs."),
+            ("ἀνῆλθεν δὲ εἰς τὸ ὄρος Ἰησοῦς μετὰ τῶν μαθητῶν αὐτοῦ.", "Jesus went up the mountain with his disciples."),
+            ("ἦν δὲ ἐγγὺς τὸ πάσχα ἡ ἑορτὴ τῶν Ἰουδαίων.", "Now the Passover, the Jewish festival, was near."),
+            ("ἔλαβεν οὖν τοὺς ἄρτους ὁ Ἰησοῦς καὶ εὐχαριστήσας διέδωκεν.", "So Jesus took the loaves, gave thanks, and distributed them."),
+            ("οἱ δὲ ἄνθρωποι ἰδόντες ὃ ἐποίησεν σημεῖον ἔλεγον.", "When the people saw the sign he performed, they said."),
+            ("λέγει αὐτοῖς ὁ Ἰησοῦς ἐγώ εἰμι ὁ ἄρτος τῆς ζωῆς.", "Jesus told them, I am the bread of life."),
+            ("πᾶν ὃ δίδωσίν μοι ὁ πατὴρ πρὸς ἐμὲ ἥξει.", "Everyone the Father gives me will come to me."),
+            ("τοῦτο γάρ ἐστιν τὸ θέλημα τοῦ πατρός μου τοῦ θεοῦ.", "For this is the will of my Father God."),
+            ("οὐδεὶς δύναται ἐλθεῖν πρός με ἐὰν μὴ ὁ πατὴρ ἑλκύσῃ.", "No one can come to me unless the Father draws him."),
+            ("ἀμὴν ἀμὴν λέγω ὑμῖν ὁ πιστεύων ἔχει ζωὴν αἰώνιον.", "Truly I tell you, the one who believes has eternal life."),
+            ("τὰ ῥήματα ἃ ἐγὼ λελάληκα ὑμῖν πνεῦμά ἐστιν καὶ ζωή.", "The words I have spoken to you are spirit and life."),
+            ("ἀπεκρίθη αὐτῷ Σίμων Πέτρος κύριε πρὸς τίνα ἀπελευσόμεθα.", "Simon Peter answered him, Lord, to whom shall we go?"),
+            ("ἡμεῖς πεπιστεύκαμεν καὶ ἐγνώκαμεν ὅτι σὺ εἶ ὁ ἅγιος τοῦ θεοῦ.", "We have believed and come to know that you are the Holy One of God."),
+        ];
+        let pairs: Vec<ParallelPair> = raw_pairs
+            .iter()
+            .map(|(s, t)| ParallelPair {
+                source: (*s).to_string(),
+                target: (*t).to_string(),
+            })
+            .collect();
+        let scorer = FastIso::fit(
+            &pairs,
+            &FitOptions {
+                version: "2.0".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // 1. Inflected Greek θεόν/θεὸς must NOT flag "God" as a foreign hallucination!
+        let rep_jhn1 = scorer.localize_spans(
+            "Ἐν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγος.",
+            "In the beginning was the Word, and the Word was with God, and the Word was God.",
+            2,
+        );
+        assert!(
+            !rep_jhn1.foreign_tokens.iter().any(|f| f.token.eq_ignore_ascii_case("god")),
+            "inflected Greek θεόν/θεὸς must not flag God: {:?}",
+            rep_jhn1.foreign_tokens
+        );
+
+        // 2. Healthy verse with hapax noun ("Shelters" for σκηνοπηγία) must NOT emit worstSpan or foreignTokens!
+        let rep_hapax = scorer.localize_spans(
+            "ἦν δὲ ἐγγὺς ἡ ἑορτὴ τῶν Ἰουδαίων ἡ σκηνοπηγία.",
+            "Now the Jewish festival of Shelters was near.",
+            2,
+        );
+        assert!(
+            rep_hapax.worst_span_idx.is_none(),
+            "healthy hapax verse must not flag worst_span: {:?}",
+            rep_hapax
+        );
+        assert!(rep_hapax.foreign_tokens.is_empty());
+
+        // 3. Short 4-letter minimal pairs ("near" vs "fear", "than" vs "that") must NOT be flagged as typos!
+        let rep_min = scorer.localize_spans(
+            "πολλοὶ ἐκ τοῦ ὄχλου ἤκουσαν τοὺς λόγους αὐτοῦ.",
+            "Many from the crowd near that place heard his words.",
+            2,
+        );
+        assert!(
+            !rep_min.foreign_tokens.iter().any(|f| f.token == "near" || f.token == "that"),
+            "short minimal pairs must not trigger typo flags: {:?}",
+            rep_min.foreign_tokens
+        );
+
+        // 4. Genuine deterministic defects (Greek script bleed, interior typo, unmatched number) MUST be localized with reasons!
+        let rep_bleed = scorer.localize_spans(
+            "ὁ Ἰησοῦς εἶπεν τοῖς μαθηταῖς αὐτοῦ.",
+            "Jesus spoke to his μαθηταῖς today.",
+            2,
+        );
+        assert!(
+            rep_bleed.foreign_tokens.iter().any(|f| f.token == "μαθηταῖς" && f.reason.is_some()),
+            "Greek bleed must be localized: {:?}",
+            rep_bleed.foreign_tokens
+        );
+
+        let rep_typo = scorer.localize_spans(
+            "ὁ Ἰησοῦς εἶπεν τοῖς μαθηταῖς αὐτοῦ περὶ τῆς ζωῆς.",
+            "Jseus spoke to his disciples about eternal life.",
+            2,
+        );
+        assert!(
+            rep_typo.foreign_tokens.iter().any(|f| f.token == "Jseus" && f.reason.as_deref().unwrap_or("").contains("typo")),
+            "interior transposition typo must be localized: {:?}",
+            rep_typo.foreign_tokens
+        );
+
+        let rep_num = scorer.localize_spans(
+            "οἱ μαθηταὶ ἐπίστευσαν εἰς τὸν λόγον τοῦ θεοῦ.",
+            "The 47 disciples believed in the word of God.",
+            2,
+        );
+        assert!(
+            rep_num.foreign_tokens.iter().any(|f| f.token == "47" && f.reason.as_deref().unwrap_or("").contains("number")),
+            "unsupported number must be localized: {:?}",
+            rep_num.foreign_tokens
+        );
     }
 }

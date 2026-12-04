@@ -150,6 +150,69 @@ impl FastChar4LM {
 
         (tot_bits, bpc, max_w4)
     }
+
+    /// Score a single surface token with space boundaries (`" <token> "`) returning `(mean_bpc, max_win4_bpc)`.
+    /// Useful for script-blind orthographic/gibberish localization even on OOV tokens.
+    pub fn score_single_token(&self, token: &str) -> (f64, f64) {
+        let t: String = token.nfkc().collect();
+        if t.is_empty() {
+            return (0.0, 0.0);
+        }
+        let mut s: Vec<char> = Vec::with_capacity(t.chars().count() + 4);
+        s.push(' ');
+        s.push(' ');
+        s.push(' ');
+        s.extend(t.chars());
+        s.push(' ');
+
+        let mut surps = Vec::with_capacity(s.len().saturating_sub(3));
+        let mut tot_bits = 0.0f64;
+
+        for i in 3..s.len() {
+            let ch = s[i];
+            let mut p = (self.uni.get(&ch).copied().unwrap_or(0) as f64 + 0.5) / self.u_denom;
+
+            if let Some((tot, u, map)) = self.c2.get(&s[i - 1]) {
+                let tf = *tot as f64;
+                let lam = tf / (tf + *u as f64 + 1.0);
+                let cnt = map.get(&ch).copied().unwrap_or(0) as f64;
+                p = lam * (cnt / tf) + (1.0 - lam) * p;
+            }
+            if let Some((tot, u, map)) = self.c3.get(&(s[i - 2], s[i - 1])) {
+                let tf = *tot as f64;
+                let lam = tf / (tf + *u as f64 + 1.0);
+                let cnt = map.get(&ch).copied().unwrap_or(0) as f64;
+                p = lam * (cnt / tf) + (1.0 - lam) * p;
+            }
+            if let Some((tot, u, map)) = self.c4.get(&(s[i - 3], s[i - 2], s[i - 1])) {
+                let tf = *tot as f64;
+                let lam = tf / (tf + *u as f64 + 1.0);
+                let cnt = map.get(&ch).copied().unwrap_or(0) as f64;
+                p = lam * (cnt / tf) + (1.0 - lam) * p;
+            }
+
+            let b = -(p.max(1e-12)).log2();
+            surps.push(b);
+            tot_bits += b;
+        }
+
+        let n = surps.len().max(1);
+        let bpc = tot_bits / n as f64;
+        let max_w4 = if surps.len() >= 4 {
+            let mut w = surps[0] + surps[1] + surps[2] + surps[3];
+            let mut mx = w;
+            for i in 4..surps.len() {
+                w += surps[i] - surps[i - 4];
+                if w > mx {
+                    mx = w;
+                }
+            }
+            mx * 0.25
+        } else {
+            surps.iter().copied().fold(0.0f64, f64::max)
+        };
+        (bpc, max_w4)
+    }
 }
 
 /// Bidirectional word bigram LM (`FastBidiWordLM`) using integer token IDs for compact memory.

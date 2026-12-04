@@ -137,6 +137,9 @@ pub struct TokenFlag {
     pub token_index: usize,
     pub token: String,
     pub score: f64,
+    /// Optional human-readable anomaly reason (v2.0+ trust-calibrated localization).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -259,6 +262,7 @@ pub fn localize_anomalous_spans(
                         token_index: i,
                         token: toks[i].clone(),
                         score: fg,
+                        reason: None,
                     });
                 }
             }
@@ -346,6 +350,7 @@ pub fn localize_anomalous_spans(
             token_index: i,
             token: toks[i].clone(),
             score: z,
+            reason: None,
         })
         .collect();
     seam_spikes.sort_by(|x, y| y.score.partial_cmp(&x.score).unwrap_or(std::cmp::Ordering::Equal));

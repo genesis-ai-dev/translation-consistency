@@ -4,6 +4,30 @@ All notable changes to `@frontierrnd/translation-consistency` will be documented
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-03
+
+### Added
+- **Universal Script-Blind Morphology Views (`word_morph_views_universal`) & Bidirectional Subword UOT Alignment**:
+  - Covers analytic, fusional (3–4 char inflected stems such as Greek `θεός`/`θεοῦ`/`θεόν`, Russian `бог`/`бога`), Semitic/Bantu prefixing (`s3:`/`s4:` for Hebrew `וַיֹּאמֶר`/`אָמַר`, Swahili/Vidunda `alisema`/`watasema`), agglutinative suffixing, and circumfixed/polysynthetic interior roots (`m3:`/`m4:`), with automatic high-frequency affix filtering (`df / n <= 0.35`) and pre-resolved integer ID lookups for zero-hash-overhead `score_pair`.
+  - Extends `extractGlossary` with cold-start UOT + universal morphological stem fallback so inflected source forms still surface project terminology.
+- **Trust-Calibrated, Zero-Cascade Sub-Span Localization (`FastIsoV20::localize_spans`)**:
+  - Optional human-readable `reason` field on `TokenFlag` (`"foreign script character"`, `"untranslated source word"`, `"number mismatch with source"`, `"likely typo (near '...')"`, `"unsupported term for this source"`, `"repeated phrase"`, `"unusual word sequence"`, `"unusual spelling for this script"`).
+  - Exact token-level localization of deterministic surface defects: cross-script leaks (via zero-dependency Unicode script family detection, never false-firing on rare native letters), untranslated source-word bleed, Unicode digit mismatches, adjacent-character interior transpositions, and 3-gram repetition loops.
+  - Strict interior-edit typo guard (`len >= 6` or interior transposition `len >= 5`, first & last char match, corpus-scaled neighbor DF floor) preventing false positives on 4-letter minimal pairs (`near`/`fear`, `than`/`that`, `kumi`/`kuli`) and Bantu/Semitic/fusional prefix/suffix inflections (`gawele`/`yawele`, `jali`/`wali`).
+  - Strictly **out-of-fold** calibration of `wlm_seam` and OOV per-token `FastChar4LM` BPC baselines (eliminating sentence-internal `seam_z` spikes on novel words like `"Shelters"` or Anglish `"errandgast"`).
+  - Tail-gated, rare-concept-protected LOSO `worstSpan` scored with honest `FastIsoV20` `Δresidual` (eliminating false positives and deletion cascades on clean translations).
+
+### Changed
+- **`LATEST_VERSION` promoted from `"2.0.0"` to `"2.1.0"`** (`"2.0"` and `"2.0.0"` remain supported aliases resolving to `2.1.0`; `BINARY_FORMAT_VERSION` bumped to `2` so cached `2.0.0` blobs cleanly rebuild with the new OOF seam/BPC and subword tables).
+- Filtered stale `v1.2` raw-fluency diagnostics on healthy `v2.1` cells (`p = 1.0`) and gated UOT null-sink diagnostics to Zipfian content words.
+
+### Verified Benchmarks (`2.0.0` → `2.1.0`, Compiled WASM)
+- **12-Typology Span-Trust Suite** (`Sermon grc→en`, `Anglish grc→ang`, `Hebrew hbo→en`, `Greek→T4T`, plus `gold-corruption-v3` `ukr/hin/ckb/aii/qve/esk/tgl/vid`):
+  - `Sermon Translations` (`N=66` John 6): Clean FPR **`100.0% → 0.0%`**, Deletion Cascade **`100.0% → 0.0%`**, Defect Precision **`68.4% → 100.0%`** (`src_bleed 10/10`, `typo 8/8`, `bad_number 10/10`), PairAUC **`84.2% → 89.5%`**.
+  - `Anglish Bible` (`N=64`): Clean FPR **`100.0% → 10.0%`**, Cascade **`95.0% → 0.0%`**, Defect Precision **`57.6% → 93.8%`**.
+  - 8-Typology Macro Avg (`ukr, hin, ckb, aii, qve, esk, tgl, vid` at `N=60`): Clean FPR **`66.9% → 15.0%`**, Cascade **`46.9% → 2.5%`**, Precision **`44.0% → 59.2%`**.
+- **Zero Cell-Level Regression:** 8-Attack Goodhart Defense ULB **`94.0%`**, T4T **`87.3%`**; Multi-Draft Best-of-8 `Iso+MBR` improved **`52.84 → 52.93`** (`50.1%` of Oracle-8 headroom); `0.18 ms/cand` compiled WASM.
+
 ## [2.0.0] - 2026-12-03
 
 ### Added

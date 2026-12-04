@@ -26,7 +26,7 @@ function assertClose(label, got, exp, tol = 2e-3) {
 }
 
 test("WASM golden parity with Python FastIso v1.2 (full + small corpus)", async () => {
-  assert.equal(LATEST_VERSION, "2.0.0");
+  assert.equal(LATEST_VERSION, "2.1.0");
   assert.ok(SUPPORTED_VERSIONS.includes("latest"));
   assert.ok(SUPPORTED_VERSIONS.includes("1.2"));
   assert.ok(SUPPORTED_VERSIONS.includes("2.0"));
@@ -194,11 +194,11 @@ test("pickBest, glossary extraction, span localization, passage drift, and chrfP
 test("FastIso v2.0 multi-lens scoring, conformalP, digit/typo/order alarms, cold-start, and serialization", async () => {
   assert.ok(SUPPORTED_VERSIONS.includes("2.0"));
   const scorer = await createScorer(fixture.full_case.pairs, { version: "2.0" });
-  assert.equal(scorer.engineVersion, "2.0.0");
+  assert.equal(scorer.engineVersion, "2.1.0");
 
   const scores = scorer.scoreBatch(fixture.full_case.source, fixture.full_case.candidates);
   assert.equal(scores.length, fixture.full_case.candidates.length);
-  assert.equal(scores[0].engineVersion, "2.0.0");
+  assert.equal(scores[0].engineVersion, "2.1.0");
   assert.ok(typeof scores[0].conformalP === "number" && scores[0].conformalP > 0 && scores[0].conformalP <= 1);
   assert.ok(Array.isArray(scores[0].lensZ) && scores[0].lensZ.length === 10);
 
@@ -229,7 +229,7 @@ test("FastIso v2.0 multi-lens scoring, conformalP, digit/typo/order alarms, cold
 
   // Binary roundtrip & version isolation (v2.0 blob rejected by v1.2 selector)
   const blob = scorer.serialize();
-  assert.equal(await peekSerializedVersion(blob), "2.0.0");
+  assert.equal(await peekSerializedVersion(blob), "2.1.0");
   assert.equal(await deserializeScorer(blob, { version: "1.2" }), null);
   const restored = await deserializeScorer(blob, { version: "2.0" });
   assert.ok(restored !== null);

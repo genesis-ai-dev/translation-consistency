@@ -1,7 +1,7 @@
 use ahash::{AHashMap, AHashSet};
 use serde::{Deserialize, Serialize};
 
-use crate::text::{extract_numbers, has_exclam, has_question, is_affix_only_edit};
+use crate::text::{char_script_id, extract_numbers, has_exclam, has_question, is_affix_only_edit};
 
 /// An auto-discovered cross-lingual allomorph equivalence class (e.g. negation, quantifier, pronoun switch).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,6 +24,11 @@ pub struct ParitySurfaceScore {
     pub worst_typo_token: Option<(usize, String, String)>,
     pub worst_bleed_token: Option<String>,
     pub parity_breaks: Vec<(String, String, f32)>,
+    /// Exact token-level deterministic defects for trust-preserving span localization.
+    pub typo_tokens: Vec<(usize, String, String, f64)>,
+    pub bleed_tokens: Vec<(usize, String, f64)>,
+    pub foreign_script_tokens: Vec<(usize, String, f64)>,
+    pub bad_number_tokens: Vec<(usize, String, f64)>,
 }
 
 /// Zero-training Allosteric Parity Switches + Morphology-Safe Edit-1 Typo Index + Surface Conservation.
@@ -39,6 +44,13 @@ pub struct ParityAndSurface {
     pub t_char_cnt: AHashMap<char, u32>,
     #[serde(default)]
     pub t_char_tot: u64,
+    /// Target Unicode script family counts (separates genuine foreign-script leaks from rare native letters).
+    #[serde(default)]
+    pub t_script_cnt: AHashMap<u8, u32>,
+    #[serde(default)]
+    pub t_script_tot: u64,
+    #[serde(default)]
+    pub n_docs: usize,
     /// SymSpell 1-delete signature -> top frequent target words `(word, df)`.
     pub del_idx: AHashMap<String, Vec<(String, u32)>>,
     pub q_phi: f32,
@@ -47,6 +59,19 @@ pub struct ParityAndSurface {
     pub quote_phi: f32,
     #[serde(default)]
     pub term_punct_rate: f32,
+}
+
+/// True if `a` and `b` share BOTH their first and last characters and have sufficient length
+/// so prefix/suffix inflections (Bantu noun classes ga-/ya-, Semitic prefixes, fusional suffixes)
+/// and short 4-letter minimal pairs (near/fear, than/that, kumi/kuli) are never misflagged as typos.
+#[inline]
+fn is_strict_interior_edit(a: &str, b: &str, min_len: usize) -> bool {
+    let ca: Vec<char> = a.chars().collect();
+    let cb: Vec<char> = b.chars().collect();
+    if ca.len() < min_len || cb.len() < min_len {
+        return false;
+    }
+    ca[0] == cb[0] && ca[ca.len() - 1] == cb[cb.len() - 1]
 }
 
 #[inline]
@@ -105,6 +130,8 @@ impl ParityAndSurface {
         let mut term_t = 0usize;
         let mut t_char_cnt: AHashMap<char, u32> = AHashMap::new();
         let mut t_char_tot = 0u64;
+        let mut t_script_cnt: AHashMap<u8, u32> = AHashMap::new();
+        let mut t_script_tot = 0u64;
 
         for d in 0..n {
             let s_set: AHashSet<&str> = src_toks[d].iter().map(|s| s.as_str()).collect();
@@ -140,6 +167,11 @@ impl ParityAndSurface {
                 if !ch.is_whitespace() {
                     *t_char_cnt.entry(ch).or_insert(0) += 1;
                     t_char_tot += 1;
+                    let sid = char_script_id(ch);
+                    if sid != 0 {
+                        *t_script_cnt.entry(sid).or_insert(0) += 1;
+                        t_script_tot += 1;
+                    }
                 }
             }
         }
@@ -380,6 +412,9 @@ impl ParityAndSurface {
             s_df,
             t_char_cnt,
             t_char_tot,
+            t_script_cnt,
+            t_script_tot,
+            n_docs: n,
             del_idx,
             q_phi,
             e_phi,
@@ -416,6 +451,7 @@ impl ParityAndSurface {
         // 2. Morphology-Safe SymSpell 1-Delete Typo Likelihood Ratio
         let mut typo_score = 0.0f64;
         let mut worst_typo_token: Option<(usize, String, String)> = None;
+        let mut typo_tokens: Vec<(usize, String, String, f64)> = Vec::new();
         let mut checked_oov: AHashSet<&str> = AHashSet::new();
 
         for (idx, w) in tw.iter().enumerate() {
@@ -431,7 +467,9 @@ impl ParityAndSurface {
             }
 
             let mut best_nbr_df = 0u32;
-            let mut best_nbr_word: Option<&str> = None;
+            let mut best_nbr_word: Option<String> = None;
+            let mut best_loc_df = 0u32;
+            let mut best_loc_word: Option<String> = None;
 
             for i in 0..chars.len() {
                 let mut d = String::with_capacity(w.len());
@@ -443,15 +481,22 @@ impl ParityAndSurface {
                 if let Some(&dir_df) = self.t_df.get(d.as_str()) {
                     if dir_df >= 5 && !is_affix_only_edit(w, &d) && dir_df > best_nbr_df {
                         best_nbr_df = dir_df;
-                        // Look up actual string from del_idx or use d (we'll store owned below)
-                        best_nbr_word = None;
+                        best_nbr_word = Some(d.clone());
+                    }
+                    if dir_df >= 5 && is_strict_interior_edit(w, &d, 6) && dir_df > best_loc_df {
+                        best_loc_df = dir_df;
+                        best_loc_word = Some(d.clone());
                     }
                 }
                 if let Some(bucket) = self.del_idx.get(d.as_str()) {
                     for (cand, cdf) in bucket {
                         if cand != w && *cdf >= 5 && !is_affix_only_edit(w, cand) && *cdf > best_nbr_df {
                             best_nbr_df = *cdf;
-                            best_nbr_word = Some(cand.as_str());
+                            best_nbr_word = Some(cand.clone());
+                        }
+                        if cand != w && *cdf >= 5 && is_strict_interior_edit(w, cand, 6) && *cdf > best_loc_df {
+                            best_loc_df = *cdf;
+                            best_loc_word = Some(cand.clone());
                         }
                     }
                 }
@@ -460,25 +505,69 @@ impl ParityAndSurface {
                 for (cand, cdf) in bucket {
                     if cand != w && *cdf >= 5 && !is_affix_only_edit(w, cand) && *cdf > best_nbr_df {
                         best_nbr_df = *cdf;
-                        best_nbr_word = Some(cand.as_str());
+                        best_nbr_word = Some(cand.clone());
+                    }
+                    if cand != w && *cdf >= 5 && is_strict_interior_edit(w, cand, 6) && *cdf > best_loc_df {
+                        best_loc_df = *cdf;
+                        best_loc_word = Some(cand.clone());
+                    }
+                }
+            }
+
+            // Also check single adjacent-character transposition (e.g. "belevied" / "discpiles") — interior only (len >= 5)
+            if chars.len() >= 5 {
+                for i in 1..(chars.len().saturating_sub(2)) {
+                    if chars[i] == chars[i + 1] {
+                        continue;
+                    }
+                    let mut tr = String::with_capacity(w.len());
+                    for (j, &c) in chars.iter().enumerate() {
+                        if j == i {
+                            tr.push(chars[i + 1]);
+                        } else if j == i + 1 {
+                            tr.push(chars[i]);
+                        } else {
+                            tr.push(c);
+                        }
+                    }
+                    if let Some(&tr_df) = self.t_df.get(tr.as_str()) {
+                        if tr_df >= 5 {
+                            if tr_df > best_nbr_df {
+                                best_nbr_df = tr_df;
+                                best_nbr_word = Some(tr.clone());
+                            }
+                            if tr_df > best_loc_df {
+                                best_loc_df = tr_df;
+                                best_loc_word = Some(tr);
+                            }
+                        }
                     }
                 }
             }
 
             if best_nbr_df >= 5 {
                 let sc = (best_nbr_df as f64 + 1.0).ln();
+                let sug = best_nbr_word.unwrap_or_default();
                 if sc > typo_score {
                     typo_score = sc;
-                    let sug = best_nbr_word.unwrap_or("").to_string();
                     worst_typo_token = Some((idx, w.clone(), sug));
                 }
             }
+            // High-precision localization threshold: interior edit (first & last chars match, len >= 6 or transposition len >= 5)
+            // plus frequency floor scaling mildly with corpus size so minimal pairs ("palace"/"place") don't false-fire.
+            let loc_min_df = ((0.025 * self.n_docs as f64) as u32).clamp(5, 14);
+            if best_loc_df >= loc_min_df {
+                let sc = (best_loc_df as f64 + 1.0).ln();
+                let sug = best_loc_word.unwrap_or_default();
+                typo_tokens.push((idx, w.clone(), sug, sc));
+            }
         }
 
-        // 3. Digit / Number Conservation
+        // 3. Digit / Number Conservation + exact mismatched numeral token indices
         let s_nums = extract_numbers(src_text);
         let t_nums = extract_numbers(tgt_text);
         let mut num_penalty = 0.0f64;
+        let mut bad_number_tokens: Vec<(usize, String, f64)> = Vec::new();
         if s_nums != t_nums {
             let mut sm: AHashMap<&str, i32> = AHashMap::new();
             for x in &s_nums {
@@ -489,6 +578,31 @@ impl ParityAndSurface {
             }
             let diff: i32 = sm.values().map(|v| v.abs()).sum();
             num_penalty = (diff as f64 * 1.5).min(3.0);
+
+            // Identify exact target numeral tokens that exceed source counts
+            let mut s_rem: AHashMap<String, usize> = AHashMap::new();
+            for x in &s_nums {
+                *s_rem.entry(x.clone()).or_insert(0) += 1;
+            }
+            for (idx, w) in tw.iter().enumerate() {
+                let w_nums = extract_numbers(w);
+                if w_nums.is_empty() {
+                    continue;
+                }
+                let mut excess = false;
+                for num in w_nums {
+                    if let Some(c) = s_rem.get_mut(num.as_str()) {
+                        if *c > 0 {
+                            *c -= 1;
+                            continue;
+                        }
+                    }
+                    excess = true;
+                }
+                if excess {
+                    bad_number_tokens.push((idx, w.clone(), 0.95));
+                }
+            }
         }
 
         // 4. Adaptive Punctuation Polarity Parity
@@ -504,7 +618,10 @@ impl ParityAndSurface {
         let mut bleed_penalty = 0.0f64;
         let mut worst_bleed_token: Option<String> = None;
         let mut worst_bleed_w = 0.0f64;
-        for &w in &t_set {
+        let mut bleed_tokens: Vec<(usize, String, f64)> = Vec::new();
+        let mut seen_bleed_w: AHashSet<&str> = AHashSet::new();
+        for (idx, w_str) in tw.iter().enumerate() {
+            let w = w_str.as_str();
             if w.chars().count() < 3 || w.chars().all(|c| c.is_numeric()) {
                 continue;
             }
@@ -513,7 +630,7 @@ impl ParityAndSurface {
                 continue;
             }
             let td = self.t_df.get(w).copied().unwrap_or(0);
-            let w_pen = if s_set.contains(w) && td == 0 {
+            let w_pen: f64 = if s_set.contains(w) && td == 0 {
                 2.0
             } else if sd >= 4 && td == 0 {
                 1.2
@@ -523,10 +640,13 @@ impl ParityAndSurface {
                 0.0
             };
             if w_pen > 0.0 {
-                bleed_penalty += w_pen;
-                if w_pen > worst_bleed_w {
-                    worst_bleed_w = w_pen;
-                    worst_bleed_token = Some(w.to_string());
+                bleed_tokens.push((idx, w_str.clone(), (w_pen / 2.0).min(1.0)));
+                if seen_bleed_w.insert(w) {
+                    bleed_penalty += w_pen;
+                    if w_pen > worst_bleed_w {
+                        worst_bleed_w = w_pen;
+                        worst_bleed_token = Some(w.to_string());
+                    }
                 }
             }
         }
@@ -534,6 +654,7 @@ impl ParityAndSurface {
 
         // 6. Target Alphabet / Script Inventory Guard (characters unseen in project's checked targets)
         let mut foreign_char_penalty = 0.0f64;
+        let mut foreign_script_tokens: Vec<(usize, String, f64)> = Vec::new();
         if self.t_char_tot >= 200 {
             let mut f_hits = 0.0f64;
             let mut n_nonws = 0usize;
@@ -552,6 +673,25 @@ impl ParityAndSurface {
             if f_hits > 0.0 {
                 let rate = f_hits / (n_nonws.max(6) as f64);
                 foreign_char_penalty = (12.0 * rate).min(3.5);
+            }
+        }
+        if self.t_script_tot >= 150 {
+            for (idx, w) in tw.iter().enumerate() {
+                let mut has_foreign_script = false;
+                for ch in w.chars() {
+                    let sid = char_script_id(ch);
+                    if sid == 0 {
+                        continue;
+                    }
+                    let scnt = self.t_script_cnt.get(&sid).copied().unwrap_or(0);
+                    if scnt == 0 || (scnt <= 2 && (scnt as f64 / self.t_script_tot as f64) < 0.002) {
+                        has_foreign_script = true;
+                        break;
+                    }
+                }
+                if has_foreign_script {
+                    foreign_script_tokens.push((idx, w.clone(), 0.98));
+                }
             }
         }
 
@@ -593,6 +733,10 @@ impl ParityAndSurface {
             worst_typo_token,
             worst_bleed_token,
             parity_breaks,
+            typo_tokens,
+            bleed_tokens,
+            foreign_script_tokens,
+            bad_number_tokens,
         }
     }
 }

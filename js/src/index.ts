@@ -4,10 +4,10 @@ import type { WasmFastIso } from "./wasm/fast_iso_wasm.js";
 export { initWasm, type WasmInitInput };
 
 /** Current default engine version resolved by `"latest"`. */
-export const LATEST_VERSION = "2.0.0" as const;
+export const LATEST_VERSION = "2.1.0" as const;
 
 /** All version selectors accepted by `createScorer` and `deserializeScorer`. */
-export const SUPPORTED_VERSIONS = ["latest", "1.2", "1.2.0", "2.0", "2.0.0"] as const;
+export const SUPPORTED_VERSIONS = ["latest", "1.2", "1.2.0", "2.0", "2.0.0", "2.1", "2.1.0"] as const;
 
 export type VersionSelector = (typeof SUPPORTED_VERSIONS)[number] | (string & {});
 
@@ -57,7 +57,7 @@ export interface ScoreBreakdown {
   diagnostics: string[];
   /** Localized conformal p-value in `(0, 1]` (v2.0+ only). Lower = more anomalous. */
   conformalP?: number;
-  /** Per-lens guide-star standardized z-scores `[geo, subIbm, uotMass, uotOrder, parity, dualAlien, surface, infoFlu]` (v2.0+ only). */
+  /** Per-lens guide-star standardized z-scores `[geo, subIbm, uotMass, uotOrder, parity, dualAlien, surface, infoFlu, triang, zipfSkip]` (v2.0+ only). */
   lensZ?: number[];
 }
 
@@ -114,6 +114,8 @@ export interface TokenFlag {
   tokenIndex: number;
   token: string;
   score: number;
+  /** Optional human-readable anomaly reason (v2.0+ trust-calibrated localization). */
+  reason?: string;
 }
 
 export interface MissingTerm {
@@ -308,11 +310,13 @@ export class FastIsoScorer {
         tokenIndex: f.token_index,
         token: f.token,
         score: f.score,
+        ...(typeof f.reason === "string" ? { reason: f.reason } : {}),
       })),
       seamSpikes: (raw.seam_spikes ?? []).map((s: any) => ({
         tokenIndex: s.token_index,
         token: s.token,
         score: s.score,
+        ...(typeof s.reason === "string" ? { reason: s.reason } : {}),
       })),
     };
   }

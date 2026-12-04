@@ -6,19 +6,23 @@ use crate::conformal::{
     LENS_SUB_IBM, LENS_SURFACE, LENS_TRIANG, LENS_UOT_MASS, LENS_UOT_ORDER, LENS_ZIPF_SKIP,
     N_LENSES,
 };
+use crate::lm::{FastBidiWordLM, FastChar4LM};
 use crate::parity::ParityAndSurface;
 use crate::profile::{IndirectZipfSkipProfile, ZipfSkipScore};
 use crate::scorer_v12::{FastIsoV12, FitOptions, ParallelPair, ScoreBreakdown};
 use crate::span::{
-    extract_verse_glossary, localize_anomalous_spans, pick_best, scan_passage_drift,
-    GlossaryHint, GlossaryOptions, MissingTerm, PassageDriftReport, PickBestOptions,
-    PickBestResult, SpanAnomalyReport, TokenFlag,
+    extract_verse_glossary, pick_best, scan_passage_drift,
+    GlossaryHint, GlossaryOptions, GlossaryTarget, MissingTerm, PassageDriftReport,
+    PickBestOptions, PickBestResult, SpanAnomalyReport, TokenFlag,
 };
-use crate::text::{split_surface_spans, tokenize};
+use crate::text::{
+    casefold, morph_views, reconstruct_spans, split_surface_spans, tokenize, unique_ordered,
+    word_morph_views_universal,
+};
 use crate::tfidf::TfidfMatrix;
 use crate::uot::FastAlignUot;
 
-pub const ENGINE_VERSION_V20: &str = "2.0.0";
+pub const ENGINE_VERSION_V20: &str = "2.1.0";
 
 /// Compact source-neighborhood inverted index for Dual-Neighborhood fluent-hallucination contrast.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,6 +107,16 @@ pub struct FastIsoV20 {
     #[serde(default)]
     pub profile: IndirectZipfSkipProfile,
     pub calibrator: GuideStarCalibrator,
+    /// Corpus-calibrated in-vocab word-LM seam mean/SD (replaces sentence-internal z-scoring).
+    #[serde(default)]
+    pub wlm_seam_mu: f64,
+    #[serde(default)]
+    pub wlm_seam_sd: f64,
+    /// Corpus-calibrated per-token char-4-gram max_win4_bpc mean/SD for script-blind orthographic checks.
+    #[serde(default)]
+    pub tok_bpc_mu: f64,
+    #[serde(default)]
+    pub tok_bpc_sd: f64,
 }
 
 impl FastIsoV20 {
@@ -232,6 +246,80 @@ impl FastIsoV20 {
 
         let calibrator = GuideStarCalibrator::fit(cal_rows, is_cold_start);
 
+        // 4. Strictly OUT-OF-FOLD in-vocab seam & OOV per-token char-4-gram BPC baselines
+        // (avoids in-sample overfitting where unseen bigrams / novel OOV words looked like z=5..8 spikes!)
+        let stat_n = tgt_toks.len().min(400);
+        let stat_step = if stat_n > 0 { tgt_toks.len() as f64 / stat_n as f64 } else { 1.0 };
+        let mut tr_toks: Vec<Vec<String>> = Vec::with_capacity(stat_n);
+        let mut tr_txts: Vec<String> = Vec::with_capacity(stat_n);
+        let mut ho_toks: Vec<Vec<String>> = Vec::with_capacity(stat_n / 4 + 1);
+        for i in 0..stat_n {
+            let idx = (i as f64 * stat_step) as usize;
+            if i % 5 == 0 {
+                ho_toks.push(tgt_toks[idx].clone());
+            } else {
+                tr_toks.push(tgt_toks[idx].clone());
+                tr_txts.push(tgt_texts[idx].clone());
+            }
+        }
+        let mut seam_vals: Vec<f64> = Vec::with_capacity(ho_toks.len() * 8);
+        let mut oov_bpc_vals: Vec<f64> = Vec::with_capacity(ho_toks.len() * 4);
+        let mut all_bpc_vals: Vec<f64> = Vec::with_capacity(ho_toks.len() * 8);
+        if tr_toks.len() >= 12 && !ho_toks.is_empty() {
+            let oof_wlm = FastBidiWordLM::fit(&tr_toks);
+            let oof_clm = FastChar4LM::fit(&tr_txts, 400);
+            let mut tr_df: AHashMap<&str, u32> = AHashMap::new();
+            for doc in &tr_toks {
+                let mut seen: AHashSet<&str> = AHashSet::new();
+                for w in doc {
+                    if seen.insert(w.as_str()) {
+                        *tr_df.entry(w.as_str()).or_insert(0) += 1;
+                    }
+                }
+            }
+            for tw in &ho_toks {
+                if tw.len() >= 2 {
+                    let seams = oof_wlm.seam_surprisals(tw);
+                    for (ti, w) in tw.iter().enumerate() {
+                        let df_w = tr_df.get(w.as_str()).copied().unwrap_or(0);
+                        if df_w >= 2 {
+                            let prev_iv = ti > 0 && tr_df.get(tw[ti - 1].as_str()).copied().unwrap_or(0) >= 2;
+                            let next_iv = ti + 1 < tw.len() && tr_df.get(tw[ti + 1].as_str()).copied().unwrap_or(0) >= 2;
+                            if prev_iv || next_iv {
+                                seam_vals.push(0.5 * (seams[ti] + seams[ti + 1]));
+                            }
+                        }
+                        if w.chars().count() >= 4 && !w.chars().all(|c| c.is_numeric()) {
+                            let (_, w4) = oof_clm.score_single_token(w);
+                            all_bpc_vals.push(w4);
+                            if df_w == 0 {
+                                oov_bpc_vals.push(w4);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let (wlm_seam_mu, wlm_seam_sd) = if seam_vals.len() >= 10 {
+            let mu = seam_vals.iter().sum::<f64>() / seam_vals.len() as f64;
+            let sd = (seam_vals.iter().map(|&x| (x - mu) * (x - mu)).sum::<f64>() / seam_vals.len() as f64)
+                .sqrt()
+                .max(1.2);
+            (mu, sd)
+        } else {
+            (9.5, 2.2)
+        };
+        let bpc_ref = if oov_bpc_vals.len() >= 10 { &oov_bpc_vals } else { &all_bpc_vals };
+        let (tok_bpc_mu, tok_bpc_sd) = if bpc_ref.len() >= 10 {
+            let mu = bpc_ref.iter().sum::<f64>() / bpc_ref.len() as f64;
+            let sd = (bpc_ref.iter().map(|&x| (x - mu) * (x - mu)).sum::<f64>() / bpc_ref.len() as f64)
+                .sqrt()
+                .max(0.85);
+            (mu, sd)
+        } else {
+            (4.8, 1.3)
+        };
+
         Self {
             engine_version: ENGINE_VERSION_V20.to_string(),
             base,
@@ -240,6 +328,10 @@ impl FastIsoV20 {
             nbr,
             profile,
             calibrator,
+            wlm_seam_mu,
+            wlm_seam_sd,
+            tok_bpc_mu,
+            tok_bpc_sd,
         }
     }
 
@@ -360,7 +452,21 @@ impl FastIsoV20 {
                 );
                 let cal = self.calibrator.score(&dv, &lenses, bd.total, bd.clone_penalty, bd.rep_penalty);
 
-                let mut diags = bd.diagnostics;
+                // Filter out stale v1.2 fluency diagnostic on healthy v2.0 cells (v1.2 raw wlm_mean flags normal OOV words)
+                let mut diags: Vec<String> = bd
+                    .diagnostics
+                    .into_iter()
+                    .filter(|d| {
+                        if d == "unnatural word order or spelling for this project" {
+                            cal.residual < -0.8
+                                && (cal.lens_z[LENS_INFO_FLU] < -1.8
+                                    || cal.lens_z[LENS_SURFACE] < -1.8
+                                    || cal.lens_z[LENS_ZIPF_SKIP] < -2.2)
+                        } else {
+                            true
+                        }
+                    })
+                    .collect();
                 if par_sc.num_penalty > 0.5 {
                     diags.push("number or digit mismatch between source and target".to_string());
                 }
@@ -371,7 +477,7 @@ impl FastIsoV20 {
                         diags.push("untranslated source word leaked into target".to_string());
                     }
                 }
-                if par_sc.foreign_char_penalty > 0.7 {
+                if par_sc.foreign_char_penalty > 0.7 || !par_sc.foreign_script_tokens.is_empty() {
                     diags.push("character outside project target alphabet".to_string());
                 }
                 if par_sc.delim_penalty > 0.8 {
@@ -399,10 +505,15 @@ impl FastIsoV20 {
                 if cal.lens_z[LENS_UOT_ORDER] < -2.0 {
                     diags.push("word-order inversion or argument-role swap detected".to_string());
                 }
+                let log_n_uot = (self.uot.n_docs as f64 + 1.0).ln();
                 if uot_sc.src_null_max > 0.55 {
                     if let Some(si) = uot_sc.worst_src_idx {
                         if let Some(sw_tok) = sw.get(si) {
-                            diags.push(format!("possible omitted source concept '{sw_tok}'"));
+                            let sdf = self.uot.s_df.get(sw_tok.as_str()).copied().unwrap_or(0);
+                            let sidf = (log_n_uot - (sdf as f64 + 1.0).ln()).max(0.5);
+                            if sdf >= 5 && sidf >= 2.2 && (sdf as f64 / self.uot.n_docs.max(1) as f64) <= 0.16 {
+                                diags.push(format!("possible omitted source concept '{sw_tok}'"));
+                            }
                         }
                     }
                 }
@@ -410,7 +521,11 @@ impl FastIsoV20 {
                     let tw = tokenize(cand);
                     if let Some(ti) = uot_sc.worst_tgt_idx {
                         if let Some(tw_tok) = tw.get(ti) {
-                            diags.push(format!("possible unsupported target insertion '{tw_tok}'"));
+                            let tdf = self.uot.t_df.get(tw_tok.as_str()).copied().unwrap_or(0);
+                            let tidf = (log_n_uot - (tdf as f64 + 1.0).ln()).max(0.5);
+                            if tdf >= 5 && tidf >= 2.2 && (tdf as f64 / self.uot.n_docs.max(1) as f64) <= 0.16 {
+                                diags.push(format!("possible unsupported target insertion '{tw_tok}'"));
+                            }
                         }
                     }
                 }
@@ -438,57 +553,566 @@ impl FastIsoV20 {
     }
 
     pub fn extract_glossary(&self, source: &str, opts: &GlossaryOptions) -> Vec<GlossaryHint> {
-        extract_verse_glossary(&self.base, source, opts)
+        let mut hints = extract_verse_glossary(&self.base, source, opts);
+        let mut covered: AHashSet<String> = hints.iter().map(|h| h.source_term.clone()).collect();
+
+        // Universal morphology-aware glossary fallback (works across inflected & agglutinative sources
+        // AND small cold-start corpora where IBM1 is not yet active!)
+        let log_n = (self.uot.n_docs as f64 + 1.0).ln();
+        let max_fn_df = ((0.18 * self.uot.n_docs as f64) as u32).max(6);
+        let st = unique_ordered(&tokenize(source));
+        let mut extra = Vec::new();
+
+        for s in st {
+            if covered.contains(&s) || s.chars().count() < 3 {
+                continue;
+            }
+            if let Some(locked_t) = opts.passage_locks.get(&s) {
+                covered.insert(s.clone());
+                extra.push(GlossaryHint {
+                    source_term: s,
+                    targets: vec![GlossaryTarget {
+                        term: locked_t.clone(),
+                        prob: 0.99,
+                    }],
+                    idf: 9.9,
+                    locked: true,
+                });
+                continue;
+            }
+            let exact_df = self.uot.s_df.get(s.as_str()).copied().unwrap_or(0);
+            if exact_df > max_fn_df {
+                continue;
+            }
+
+            // 1. Exact UOT FastAlign lookup (active even when n < 80!)
+            let mut scored: Vec<(String, f64, f64)> = Vec::new();
+            if exact_df >= opts.min_df {
+                if let Some(&sid) = self.uot.t_given_s.src_vocab.get(s.as_str()) {
+                    let t_words_lookup = &self.uot.t_given_s.tgt_vocab;
+                    let row = &self.uot.t_given_s.rows[sid as usize];
+                    if !row.is_empty() {
+                        // Invert tid -> word only for matched IDs in this small row (<= 12 entries)
+                        let row_tids: AHashMap<u32, f64> = row.iter().map(|&(tid, pr)| (tid, pr as f64)).collect();
+                        for (tw, &tid) in t_words_lookup {
+                            if let Some(&p_ts) = row_tids.get(&tid) {
+                                if p_ts < opts.min_prob {
+                                    continue;
+                                }
+                                let tdf = self.uot.t_df.get(tw.as_str()).copied().unwrap_or(0);
+                                if tdf > max_fn_df || tw.chars().count() < 2 {
+                                    continue;
+                                }
+                                let p_st = self.uot.s_given_t.prob(tw, &s);
+                                let mut_conf = (p_ts * p_st.max(0.05)).sqrt();
+                                if mut_conf >= 0.22 {
+                                    scored.push((tw.clone(), p_ts, mut_conf));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Universal morphological stem fallback (catches Greek θεόν/θεὸς via θεοῦ, Hebrew ויאמר via אמר, etc.)
+            if scored.is_empty() {
+                let s_views = word_morph_views_universal(&s);
+                let mut best_cand: AHashMap<String, f64> = AHashMap::new();
+                for sv in &s_views {
+                    // Prefer specific 4-char or 3-char stems; check aligned target stems and resolve to top surface word
+                    if let Some(&sid) = self.uot.stem_t_given_s.src_vocab.get(sv.as_str()) {
+                        let row = &self.uot.stem_t_given_s.rows[sid as usize];
+                        if row.is_empty() {
+                            continue;
+                        }
+                        let mut top_tvs: Vec<(u32, f64)> = row.iter().map(|&(tid, p)| (tid, p as f64)).filter(|&(_, p)| p >= 0.25).collect();
+                        top_tvs.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                        top_tvs.truncate(2);
+                        if top_tvs.is_empty() {
+                            continue;
+                        }
+                        let rev = self.uot.stem_s_given_t.as_ref();
+                        for (tv_str, &tv_id) in &self.uot.stem_t_given_s.tgt_vocab {
+                            if let Some(&(_, p_ts)) = top_tvs.iter().find(|&&(tid, _)| tid == tv_id) {
+                                let p_st = rev.map(|r| r.prob(tv_str, sv)).unwrap_or(0.15);
+                                let conf = (p_ts * p_st.max(0.08)).sqrt();
+                                if conf >= 0.28 {
+                                    // Map stem back to the highest-df attested target surface word sharing this view
+                                    let mut best_w: Option<(&str, u32)> = None;
+                                    for (tw, &tdf) in &self.uot.t_df {
+                                        if tdf < opts.min_df || tdf > max_fn_df || tw.chars().count() < 3 {
+                                            continue;
+                                        }
+                                        if word_morph_views_universal(tw).iter().any(|v| v == tv_str) {
+                                            if best_w.map(|(_, bd)| tdf > bd).unwrap_or(true) {
+                                                best_w = Some((tw.as_str(), tdf));
+                                            }
+                                        }
+                                    }
+                                    if let Some((w_best, _)) = best_w {
+                                        let entry = best_cand.entry(w_best.to_string()).or_insert(0.0);
+                                        if conf > *entry {
+                                            *entry = conf;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for (w, conf) in best_cand {
+                    scored.push((w, conf, conf));
+                }
+            }
+
+            if scored.is_empty() {
+                continue;
+            }
+            scored.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+            let top2: Vec<GlossaryTarget> = scored
+                .into_iter()
+                .take(2)
+                .map(|(term, p, _)| GlossaryTarget {
+                    term,
+                    prob: (p * 100.0).round() / 100.0,
+                })
+                .collect();
+            let idf = (log_n - (exact_df as f64 + 1.0).ln()).max(1.0);
+            covered.insert(s.clone());
+            extra.push(GlossaryHint {
+                source_term: s,
+                targets: top2,
+                idf,
+                locked: false,
+            });
+        }
+
+        hints.extend(extra);
+        hints.sort_by(|a, b| {
+            b.locked.cmp(&a.locked).then_with(|| {
+                let sa = a.idf * a.targets.first().map(|t| t.prob).unwrap_or(0.0);
+                let sb = b.idf * b.targets.first().map(|t| t.prob).unwrap_or(0.0);
+                sb.partial_cmp(&sa).unwrap_or(std::cmp::Ordering::Equal)
+            })
+        });
+        hints.truncate(opts.max_terms);
+        hints
     }
 
+    /// Trust-calibrated, universal morphology-safe, zero-cascade span anomaly localizer (v2.0+).
     pub fn localize_spans(&self, source: &str, candidate: &str, max_window: usize) -> SpanAnomalyReport {
-        let mut rep = localize_anomalous_spans(&self.base, source, candidate, max_window);
-        rep.engine_version = self.engine_version.clone();
+        let (surf_toks, seps) = split_surface_spans(candidate);
+        let n = surf_toks.len();
+        let bd0 = self.score_batch(source, &[candidate]).into_iter().next().unwrap();
+
+        if n == 0 {
+            return SpanAnomalyReport {
+                engine_version: self.engine_version.clone(),
+                base_score: bd0.total,
+                worst_span_idx: None,
+                worst_span_text: String::new(),
+                worst_span_gain: 0.0,
+                masked_template: candidate.to_string(),
+                safe_masked_template: None,
+                missing_terms: Vec::new(),
+                foreign_tokens: Vec::new(),
+                seam_spikes: Vec::new(),
+            };
+        }
 
         let sw = tokenize(source);
         let tw = tokenize(candidate);
-        let (surf_toks, _) = split_surface_spans(candidate);
         let uot_sc = self.uot.score_pair(&sw, &tw);
         let par_sc = self.parity.score_pair(source, candidate, &sw, &tw);
 
-        for (j, &nf) in uot_sc.tgt_nulls.iter().enumerate() {
-            if nf > 0.55 && j < surf_toks.len() && !rep.foreign_tokens.iter().any(|f| f.token_index == j) {
-                rep.foreign_tokens.push(TokenFlag {
-                    token_index: j,
-                    token: surf_toks[j].clone(),
-                    score: nf as f64,
-                });
-            }
-        }
-        if let Some((idx, ref bad_w, _)) = par_sc.worst_typo_token {
-            if par_sc.typo_score > 1.5 && idx < surf_toks.len() && !rep.foreign_tokens.iter().any(|f| f.token_index == idx) {
-                rep.foreign_tokens.push(TokenFlag {
-                    token_index: idx,
-                    token: bad_w.clone(),
-                    score: (par_sc.typo_score / 6.0).min(1.0),
-                });
-            }
-        }
-        rep.foreign_tokens
-            .sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
-        rep.foreign_tokens.truncate(4);
+        let conf_p = bd0.conformal_p.unwrap_or(0.5);
+        let mut foreign_tokens: Vec<TokenFlag> = Vec::new();
+        let mut tier1_indices: AHashSet<usize> = AHashSet::new();
 
-        for (i, &nf) in uot_sc.src_nulls.iter().enumerate() {
-            if nf > 0.55 && i < sw.len() && !rep.missing_terms.iter().any(|m| m.source_term == sw[i]) {
-                let expected = self
-                    .base
-                    .ibm1
-                    .as_ref()
-                    .and_then(|ibm| ibm.t_given_s.top_targets(&sw[i]).into_iter().find(|&(t, _)| t != "<NULL>").map(|(t, _)| t.to_string()))
-                    .unwrap_or_default();
-                rep.missing_terms.push(MissingTerm {
-                    source_term: sw[i].clone(),
-                    expected_target: expected,
+        let push_flag = |list: &mut Vec<TokenFlag>, idx: usize, score: f64, reason: String| {
+            if idx >= surf_toks.len() {
+                return;
+            }
+            if let Some(existing) = list.iter_mut().find(|f| f.token_index == idx) {
+                if score > existing.score {
+                    existing.score = score;
+                    existing.reason = Some(reason);
+                }
+            } else {
+                list.push(TokenFlag {
+                    token_index: idx,
+                    token: surf_toks[idx].clone(),
+                    score,
+                    reason: Some(reason),
                 });
             }
+        };
+
+        // --- Tier 1: High-precision deterministic surface defects (always valid even on borderline cells) ---
+        for &(idx, _, sc) in &par_sc.foreign_script_tokens {
+            tier1_indices.insert(idx);
+            push_flag(&mut foreign_tokens, idx, sc, "foreign script character".to_string());
         }
-        rep.missing_terms.truncate(5);
-        rep
+        for &(idx, _, sc) in &par_sc.bleed_tokens {
+            tier1_indices.insert(idx);
+            push_flag(&mut foreign_tokens, idx, sc, "untranslated source word".to_string());
+        }
+        for &(idx, _, sc) in &par_sc.bad_number_tokens {
+            tier1_indices.insert(idx);
+            push_flag(&mut foreign_tokens, idx, sc, "number mismatch with source".to_string());
+        }
+        for (idx, _, sug, sc) in &par_sc.typo_tokens {
+            if *sc >= 1.79 {
+                tier1_indices.insert(*idx);
+                let reason = if !sug.is_empty() {
+                    format!("likely typo (near '{sug}')")
+                } else {
+                    "likely orthographic typo".to_string()
+                };
+                push_flag(&mut foreign_tokens, *idx, (*sc / 5.0).clamp(0.55, 0.96), reason);
+            }
+        }
+        // Repetition 3-gram loop tokens when target repeats a 3-gram more than source
+        if bd0.rep_penalty < -0.4 && tw.len() >= 6 {
+            let mut s_tri: AHashMap<(&str, &str, &str), usize> = AHashMap::new();
+            for w in sw.windows(3) {
+                *s_tri.entry((w[0].as_str(), w[1].as_str(), w[2].as_str())).or_insert(0) += 1;
+            }
+            let s_cap = s_tri.values().copied().max().unwrap_or(1).max(1);
+            let mut t_seen: AHashMap<(&str, &str, &str), usize> = AHashMap::new();
+            for (i, w) in tw.windows(3).enumerate() {
+                let key = (w[0].as_str(), w[1].as_str(), w[2].as_str());
+                let c = t_seen.entry(key).or_insert(0);
+                *c += 1;
+                if *c > s_cap {
+                    for k in i..(i + 3).min(surf_toks.len()) {
+                        tier1_indices.insert(k);
+                        push_flag(&mut foreign_tokens, k, 0.85, "repeated phrase".to_string());
+                    }
+                }
+            }
+        }
+
+        let has_tier1 = !tier1_indices.is_empty();
+        // Genuine tail anomaly gate (~5-8% tail, not 20% normal variance!)
+        let cell_anomalous = bd0.residual < -1.55 || (conf_p < 0.08 && bd0.residual < -0.95) || has_tier1;
+
+        // --- Tier 2: Universal morphology-safe lexical hallucination guard ---
+        // Zipfian content-word gate + Bayesian shrinkage (df/(df+6)) + universal subword & neighborhood support.
+        let n_docs = self.uot.n_docs.max(1);
+        let log_n = (n_docs as f64 + 1.0).ln();
+        let s_uniq = unique_ordered(&sw);
+        let s_aug_v12 = unique_ordered(&morph_views(&s_uniq));
+        let fg_thr = if cell_anomalous { 0.38 } else { 0.48 };
+
+        for (i, tw_cf) in tw.iter().enumerate() {
+            if tier1_indices.contains(&i) || i >= surf_toks.len() {
+                continue;
+            }
+            if tw_cf.chars().count() < 3 || tw_cf.chars().all(|c| c.is_numeric()) {
+                continue;
+            }
+            let df = self.uot.t_df.get(tw_cf.as_str()).copied().unwrap_or(0);
+            if df < 5 {
+                continue;
+            }
+            let df_rate = df as f64 / n_docs as f64;
+            let idf = (log_n - (df as f64 + 1.0).ln()).max(0.5);
+            // Universal Zipfian function-word guard (blocks grammatical glue like "the/and/is/of" in any language
+            // while still allowing high-specificity entity swaps like "Yōḥānnān" / "Moses"!)
+            if df_rate > 0.25 || idf < 1.45 {
+                continue;
+            }
+
+            let mut conf = self.uot.s_given_t.best_conf_for(tw_cf);
+            let mut have = self.uot.max_morph_support_for_target(tw_cf, &s_uniq);
+
+            if let Some(ref ibm) = self.base.ibm1 {
+                let ibm_conf = ibm.s_given_t.best_conf_for(tw_cf);
+                if ibm_conf > conf {
+                    conf = ibm_conf;
+                }
+                if let Some((_, row)) = ibm.s_given_t.get_row(tw_cf) {
+                    for s in &s_uniq {
+                        let p = ibm.s_given_t.lookup_in_row(row, s.as_str());
+                        if p > have {
+                            have = p;
+                        }
+                    }
+                }
+                if let Some((_, ss_row)) = ibm.ss_given_t.get_row(tw_cf) {
+                    for sa in &s_aug_v12 {
+                        let p = ibm.ss_given_t.lookup_in_row(ss_row, sa.as_str());
+                        if p > have {
+                            have = p;
+                        }
+                    }
+                }
+            }
+
+            // UOT competitive alignment support: if Sinkhorn OT cleanly aligned token `i` to the source,
+            // credit its matched transport mass so inflected/contextually-aligned words aren't falsely flagged.
+            if i < uot_sc.tgt_nulls.len() {
+                let uot_conf = self.uot.s_given_t.best_conf_for(tw_cf);
+                if uot_conf >= 0.20 {
+                    let nf = uot_sc.tgt_nulls[i] as f64;
+                    let matched_frac = (1.0 - nf / uot_conf.max(1e-6)).clamp(0.0, 1.0);
+                    let uot_sup = matched_frac * uot_conf * 0.85;
+                    if uot_sup > have {
+                        have = uot_sup;
+                    }
+                }
+            }
+
+            // Bayesian shrinkage prevents small-N accidental accusations (df=5 -> 5/11 = 0.45, df=30 -> 30/36 = 0.83)
+            let shrink = (df as f64) / (df as f64 + 6.0);
+            let conf_eff = conf * shrink;
+            let fg = conf_eff - have;
+            if fg > fg_thr {
+                push_flag(
+                    &mut foreign_tokens,
+                    i,
+                    fg.min(0.95),
+                    "unsupported term for this source".to_string(),
+                );
+            }
+        }
+
+        foreign_tokens.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        foreign_tokens.truncate(4);
+
+        // --- Tier 3: Corpus-calibrated seam spikes (NO sentence-internal z-scoring, NO OOV penalty!) ---
+        let mut seam_spikes: Vec<TokenFlag> = Vec::new();
+        let w_toks_cf: Vec<String> = surf_toks.iter().map(|t| casefold(t)).collect();
+
+        if cell_anomalous && n >= 3 {
+            let seams = self.base.tgt_wlm.seam_surprisals(&w_toks_cf);
+            let seam_mu = if self.wlm_seam_mu > 0.1 { self.wlm_seam_mu } else { 7.5 };
+            let seam_sd = if self.wlm_seam_sd > 0.1 { self.wlm_seam_sd } else { 2.0 };
+            for i in 0..n {
+                if tier1_indices.contains(&i) {
+                    continue;
+                }
+                // Only flag word-LM seam spikes on IN-VOCABULARY words (df >= 2) adjacent to an in-vocab word
+                let df_i = self.parity.t_df.get(w_toks_cf[i].as_str()).copied().unwrap_or(0);
+                if df_i < 2 {
+                    continue;
+                }
+                let prev_iv = i > 0 && self.parity.t_df.get(w_toks_cf[i - 1].as_str()).copied().unwrap_or(0) >= 2;
+                let next_iv = i + 1 < n && self.parity.t_df.get(w_toks_cf[i + 1].as_str()).copied().unwrap_or(0) >= 2;
+                if !prev_iv && !next_iv {
+                    continue;
+                }
+                let s = 0.5 * (seams[i] + seams[i + 1]);
+                let z = (s - seam_mu) / seam_sd;
+                if z >= 3.0 {
+                    seam_spikes.push(TokenFlag {
+                        token_index: i,
+                        token: surf_toks[i].clone(),
+                        score: z,
+                        reason: Some("unusual word sequence".to_string()),
+                    });
+                }
+            }
+        }
+
+        // Script-blind orthographic char-4-gram anomaly for OOV tokens (calibrated against OOF OOV distribution,
+        // so normal novel words like "Shelters" or "errandgast" sit around z~0 while garbled edits spike!)
+        if self.tok_bpc_sd > 0.1 && self.uot.n_docs >= 40 {
+            for i in 0..n {
+                if tier1_indices.contains(&i) || foreign_tokens.iter().any(|f| f.token_index == i) {
+                    continue;
+                }
+                let w = &w_toks_cf[i];
+                if w.chars().count() < 4 || w.chars().all(|c| c.is_numeric()) {
+                    continue;
+                }
+                if self.parity.t_df.contains_key(w.as_str()) {
+                    continue;
+                }
+                let (_, w4) = self.base.tgt_clm.score_single_token(w);
+                let z_bpc = (w4 - self.tok_bpc_mu) / self.tok_bpc_sd;
+                if z_bpc >= 3.4 {
+                    seam_spikes.push(TokenFlag {
+                        token_index: i,
+                        token: surf_toks[i].clone(),
+                        score: z_bpc,
+                        reason: Some("unusual spelling for this script".to_string()),
+                    });
+                }
+            }
+        }
+        seam_spikes.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        seam_spikes.truncate(3);
+
+        // --- Tier 4: Zero-cascade, rare-word-safe LOSO worstSpan (ONLY on genuinely anomalous cells!) ---
+        let mut worst_span_idx: Option<(usize, usize)> = None;
+        let mut worst_span_text = String::new();
+        let mut worst_span_gain = 0.0f64;
+        let mut masked_template = candidate.to_string();
+
+        if cell_anomalous && n >= 4 && max_window >= 1 {
+            let mut windows: Vec<(usize, usize)> = Vec::new();
+            let mut variants: Vec<String> = Vec::new();
+
+            let is_protected_novel = |a: usize, b: usize| -> bool {
+                if bd0.source_max_idf < 4.2 {
+                    return false;
+                }
+                // If every token in the window is OOV and has NO deterministic surface defect,
+                // never advise deleting a novel translation of a novel source concept!
+                (a..b).all(|k| {
+                    !tier1_indices.contains(&k)
+                        && !self.parity.t_df.contains_key(w_toks_cf[k].as_str())
+                        && !seam_spikes.iter().any(|sp| sp.token_index == k)
+                })
+            };
+
+            let max_single = n.min(32);
+            let single_step = if n > max_single { n as f64 / max_single as f64 } else { 1.0 };
+            for si in 0..max_single {
+                let i = (si as f64 * single_step) as usize;
+                if is_protected_novel(i, i + 1) {
+                    continue;
+                }
+                windows.push((i, i + 1));
+                let mut vt = Vec::with_capacity(n - 1);
+                vt.extend_from_slice(&surf_toks[..i]);
+                vt.extend_from_slice(&surf_toks[i + 1..]);
+                let mut vs = Vec::with_capacity(n);
+                vs.extend_from_slice(&seps[..i]);
+                vs.push(if i > 0 { seps[i].clone() } else { String::new() });
+                vs.extend_from_slice(&seps[i + 2..]);
+                variants.push(reconstruct_spans(&vt, &vs));
+            }
+            if max_window >= 2 && (6..=20).contains(&n) {
+                for i in 0..(n - 1) {
+                    if is_protected_novel(i, i + 2) {
+                        continue;
+                    }
+                    windows.push((i, i + 2));
+                    let mut vt = Vec::with_capacity(n - 2);
+                    vt.extend_from_slice(&surf_toks[..i]);
+                    vt.extend_from_slice(&surf_toks[i + 2..]);
+                    let mut vs = Vec::with_capacity(n - 1);
+                    vs.extend_from_slice(&seps[..i]);
+                    vs.push(if i > 0 { seps[i].clone() } else { String::new() });
+                    vs.extend_from_slice(&seps[i + 3..]);
+                    variants.push(reconstruct_spans(&vt, &vs));
+                }
+            }
+
+            if !variants.is_empty() {
+                let var_refs: Vec<&str> = variants.iter().map(|s| s.as_str()).collect();
+                let bds = self.score_batch(source, &var_refs);
+                let mut best_gain = 0.0f64;
+                let mut best_win: Option<(usize, usize)> = None;
+
+                for (idx_w, &(a, b)) in windows.iter().enumerate() {
+                    let bd = &bds[idx_w];
+                    let d_res = bd.residual - bd0.residual;
+                    let d_tot = bd.total - bd0.total;
+                    let hits_t1 = (a..b).any(|k| tier1_indices.contains(&k));
+                    let req_res = if hits_t1 { 0.25 } else { 0.55 };
+                    let req_tot = if hits_t1 { 0.15 } else { 0.35 };
+                    if d_res >= req_res && d_tot >= req_tot {
+                        let eff = d_res - if b - a == 2 { 0.08 } else { 0.0 };
+                        if eff > best_gain {
+                            best_gain = eff;
+                            best_win = Some((a, b));
+                        }
+                    }
+                }
+
+                if let Some((a, b)) = best_win {
+                    worst_span_idx = Some((a, b));
+                    worst_span_gain = best_gain;
+                    let mut span_seps = Vec::with_capacity(b - a + 1);
+                    span_seps.push(String::new());
+                    if b > a + 1 {
+                        span_seps.extend_from_slice(&seps[a + 1..b]);
+                    }
+                    span_seps.push(String::new());
+                    worst_span_text = reconstruct_spans(&surf_toks[a..b], &span_seps).trim().to_string();
+
+                    let mut masked_toks = Vec::with_capacity(n - (b - a) + 1);
+                    masked_toks.extend_from_slice(&surf_toks[..a]);
+                    masked_toks.push("[___]".to_string());
+                    masked_toks.extend_from_slice(&surf_toks[b..]);
+                    let mut masked_seps = Vec::with_capacity(masked_toks.len() + 1);
+                    masked_seps.extend_from_slice(&seps[..a + 1]);
+                    masked_seps.extend_from_slice(&seps[b..]);
+                    masked_template = reconstruct_spans(&masked_toks, &masked_seps);
+                }
+            }
+        }
+
+        // Safe masked template (only masks verified Tier-1 or high-confidence foreign token)
+        let safe_masked_template = foreign_tokens.first().and_then(|ft| {
+            if tier1_indices.contains(&ft.token_index) || ft.score >= 0.45 {
+                let mut mt = surf_toks.clone();
+                mt[ft.token_index] = "[___]".to_string();
+                Some(reconstruct_spans(&mt, &seps))
+            } else {
+                None
+            }
+        });
+
+        // --- Missing project terms (morphology-safe + content-word gated) ---
+        let mut missing_terms: Vec<MissingTerm> = Vec::new();
+        let t_set: AHashSet<&str> = w_toks_cf.iter().map(|s| s.as_str()).collect();
+        let t_views_all: AHashSet<String> = w_toks_cf
+            .iter()
+            .flat_map(|w| word_morph_views_universal(w))
+            .collect();
+
+        for h in self.extract_glossary(source, &GlossaryOptions::default()) {
+            if let Some(first) = h.targets.first() {
+                let any_exact = h.targets.iter().any(|t| t_set.contains(t.term.as_str()));
+                if !any_exact {
+                    let first_views = word_morph_views_universal(&first.term);
+                    let any_morph = first_views.iter().any(|v| t_views_all.contains(v));
+                    if !any_morph {
+                        missing_terms.push(MissingTerm {
+                            source_term: h.source_term,
+                            expected_target: first.term.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        for (i, &nf) in uot_sc.src_nulls.iter().enumerate() {
+            if nf > 0.60 && i < sw.len() && !missing_terms.iter().any(|m| m.source_term == sw[i]) {
+                let sdf = self.uot.s_df.get(sw[i].as_str()).copied().unwrap_or(0);
+                let sidf = (log_n - (sdf as f64 + 1.0).ln()).max(0.5);
+                if sdf >= 5 && sidf >= 2.3 && (sdf as f64 / n_docs as f64) <= 0.14 {
+                    let expected = self
+                        .base
+                        .ibm1
+                        .as_ref()
+                        .and_then(|ibm| ibm.t_given_s.top_targets(&sw[i]).into_iter().find(|&(t, _)| t != "<NULL>").map(|(t, _)| t.to_string()))
+                        .unwrap_or_default();
+                    missing_terms.push(MissingTerm {
+                        source_term: sw[i].clone(),
+                        expected_target: expected,
+                    });
+                }
+            }
+        }
+        missing_terms.truncate(4);
+
+        SpanAnomalyReport {
+            engine_version: self.engine_version.clone(),
+            base_score: bd0.total,
+            worst_span_idx,
+            worst_span_text,
+            worst_span_gain,
+            masked_template,
+            safe_masked_template,
+            missing_terms,
+            foreign_tokens,
+            seam_spikes,
+        }
     }
 
     pub fn pick_best(&self, source: &str, candidates: &[&str], opts: &PickBestOptions) -> PickBestResult {

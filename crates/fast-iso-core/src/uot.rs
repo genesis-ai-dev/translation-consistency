@@ -1,7 +1,7 @@
 use ahash::{AHashMap, AHashSet};
 use serde::{Deserialize, Serialize};
 
-use crate::text::stem_key;
+use crate::text::word_morph_views_universal;
 
 /// Compact directional FastAlign table (diagonal positional prior + Dirichlet smoothing).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +191,11 @@ impl FastAlignDir {
         let Some(&tid) = self.tgt_vocab.get(t) else {
             return 0.0;
         };
+        self.prob_by_id(sid, tid)
+    }
+
+    #[inline]
+    pub fn prob_by_id(&self, sid: u32, tid: u32) -> f64 {
         let row = &self.rows[sid as usize];
         match row.binary_search_by_key(&tid, |&(k, _)| k) {
             Ok(idx) => row[idx].1 as f64,
@@ -233,6 +238,8 @@ pub struct FastAlignUot {
     pub t_given_s: FastAlignDir,
     pub s_given_t: FastAlignDir,
     pub stem_t_given_s: FastAlignDir,
+    #[serde(default)]
+    pub stem_s_given_t: Option<FastAlignDir>,
 }
 
 impl FastAlignUot {
@@ -243,10 +250,12 @@ impl FastAlignUot {
 
         let mut s_docs: Vec<Vec<String>> = Vec::with_capacity(cap);
         let mut t_docs: Vec<Vec<String>> = Vec::with_capacity(cap);
-        let mut s_stem_docs: Vec<Vec<String>> = Vec::with_capacity(cap);
-        let mut t_stem_docs: Vec<Vec<String>> = Vec::with_capacity(cap);
+        let mut s_sub_raw: Vec<Vec<String>> = Vec::with_capacity(cap);
+        let mut t_sub_raw: Vec<Vec<String>> = Vec::with_capacity(cap);
         let mut s_df: AHashMap<String, u32> = AHashMap::new();
         let mut t_df: AHashMap<String, u32> = AHashMap::new();
+        let mut s_sub_df: AHashMap<String, u32> = AHashMap::new();
+        let mut t_sub_df: AHashMap<String, u32> = AHashMap::new();
 
         for i in 0..cap {
             let idx = (i as f64 * step) as usize;
@@ -263,17 +272,63 @@ impl FastAlignUot {
             for t in t_set {
                 *t_df.entry(t.to_string()).or_insert(0) += 1;
             }
-            s_stem_docs.push(sw.iter().map(|w| stem_key(w)).collect());
-            t_stem_docs.push(tw.iter().map(|w| stem_key(w)).collect());
+
+            let mut ss = Vec::with_capacity(sw.len() * 3);
+            let mut ss_seen = AHashSet::with_capacity(sw.len() * 3);
+            for w in sw {
+                for v in word_morph_views_universal(w) {
+                    if ss_seen.insert(v.clone()) {
+                        *s_sub_df.entry(v.clone()).or_insert(0) += 1;
+                        ss.push(v);
+                    }
+                }
+            }
+            let mut ts = Vec::with_capacity(tw.len() * 3);
+            let mut ts_seen = AHashSet::with_capacity(tw.len() * 3);
+            for w in tw {
+                for v in word_morph_views_universal(w) {
+                    if ts_seen.insert(v.clone()) {
+                        *t_sub_df.entry(v.clone()).or_insert(0) += 1;
+                        ts.push(v);
+                    }
+                }
+            }
+            s_sub_raw.push(ss);
+            t_sub_raw.push(ts);
             s_docs.push(sw.clone());
             t_docs.push(tw.clone());
         }
 
         let n_docs = s_docs.len().max(1);
+        let max_affix_df = ((0.35 * n_docs as f64) as u32).max(12);
+        let s_stem_docs: Vec<Vec<String>> = s_sub_raw
+            .into_iter()
+            .map(|doc| {
+                doc.into_iter()
+                    .filter(|v| {
+                        let df = s_sub_df.get(v.as_str()).copied().unwrap_or(0);
+                        df >= 2 && df <= max_affix_df
+                    })
+                    .collect()
+            })
+            .collect();
+        let t_stem_docs: Vec<Vec<String>> = t_sub_raw
+            .into_iter()
+            .map(|doc| {
+                doc.into_iter()
+                    .filter(|v| {
+                        let df = t_sub_df.get(v.as_str()).copied().unwrap_or(0);
+                        df >= 2 && df <= max_affix_df
+                    })
+                    .collect()
+            })
+            .collect();
+
         let t_given_s = FastAlignDir::fit(&s_docs, &t_docs, 2, 0.4, 2e-3);
         let s_given_t = FastAlignDir::fit(&t_docs, &s_docs, 2, 0.4, 2e-3);
-        // 1-pass diagonal stem fallback (very compact & fast)
-        let stem_t_given_s = FastAlignDir::fit(&s_stem_docs, &t_stem_docs, 0, 1.0, 2.5e-2);
+        // Bidirectional universal subword/stem fallback (handles fusional, Semitic, Bantu, agglutinative, circumfix)
+        let stem_t_given_s = FastAlignDir::fit(&s_stem_docs, &t_stem_docs, 1, 1.0, 2.0e-2);
+        let stem_s_given_t = Some(FastAlignDir::fit(&t_stem_docs, &s_stem_docs, 1, 1.0, 2.0e-2));
 
         Self {
             n_docs,
@@ -282,7 +337,46 @@ impl FastAlignUot {
             t_given_s,
             s_given_t,
             stem_t_given_s,
+            stem_s_given_t,
         }
+    }
+
+    /// Best universal morphological alignment support for a target word `tw` against source words `sw`.
+    pub fn max_morph_support_for_target(&self, tw: &str, sw: &[String]) -> f64 {
+        let mut best = 0.0f64;
+        for s in sw {
+            let p1 = self.s_given_t.prob(tw, s);
+            if p1 > best {
+                best = p1;
+            }
+            let p2 = self.t_given_s.prob(s, tw);
+            if p2 > best {
+                best = p2;
+            }
+        }
+        let t_views = word_morph_views_universal(tw);
+        if t_views.is_empty() {
+            return best;
+        }
+        let rev_tab = self.stem_s_given_t.as_ref();
+        for s in sw {
+            let s_views = word_morph_views_universal(s);
+            for sv in &s_views {
+                for tv in &t_views {
+                    let pf = self.stem_t_given_s.prob(sv, tv);
+                    if pf > best {
+                        best = pf;
+                    }
+                    if let Some(rt) = rev_tab {
+                        let pr = rt.prob(tv, sv);
+                        if pr > best {
+                            best = pr;
+                        }
+                    }
+                }
+            }
+        }
+        best
     }
 
     /// Run 10-iteration Entropic Unbalanced Sinkhorn OT (`eps=0.6`, `tau=1.8`, diagonal prior `2.6`).
@@ -347,8 +441,56 @@ impl FastAlignUot {
             *v /= scale;
         }
 
-        let s_stems: Vec<String> = s_idx.iter().map(|&idx| stem_key(&sw[idx])).collect();
-        let t_stems: Vec<String> = t_idx.iter().map(|&idx| stem_key(&tw[idx])).collect();
+        // Pre-resolve integer IDs once per token so the O(m*n) cost matrix runs with ZERO hash lookups!
+        let s_fwd_ids: Vec<Option<u32>> = s_idx.iter().map(|&idx| self.t_given_s.src_vocab.get(sw[idx].as_str()).copied()).collect();
+        let t_fwd_ids: Vec<Option<u32>> = t_idx.iter().map(|&idx| self.t_given_s.tgt_vocab.get(tw[idx].as_str()).copied()).collect();
+        let t_rev_ids: Vec<Option<u32>> = t_idx.iter().map(|&idx| self.s_given_t.src_vocab.get(tw[idx].as_str()).copied()).collect();
+        let s_rev_ids: Vec<Option<u32>> = s_idx.iter().map(|&idx| self.s_given_t.tgt_vocab.get(sw[idx].as_str()).copied()).collect();
+
+        let s_sub_fwd: Vec<Vec<u32>> = s_idx
+            .iter()
+            .map(|&idx| {
+                word_morph_views_universal(&sw[idx])
+                    .into_iter()
+                    .filter_map(|v| self.stem_t_given_s.src_vocab.get(v.as_str()).copied())
+                    .collect()
+            })
+            .collect();
+        let t_sub_fwd: Vec<Vec<u32>> = t_idx
+            .iter()
+            .map(|&idx| {
+                word_morph_views_universal(&tw[idx])
+                    .into_iter()
+                    .filter_map(|v| self.stem_t_given_s.tgt_vocab.get(v.as_str()).copied())
+                    .collect()
+            })
+            .collect();
+        let t_sub_rev: Vec<Vec<u32>> = if let Some(ref rt) = self.stem_s_given_t {
+            t_idx
+                .iter()
+                .map(|&idx| {
+                    word_morph_views_universal(&tw[idx])
+                        .into_iter()
+                        .filter_map(|v| rt.src_vocab.get(v.as_str()).copied())
+                        .collect()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let s_sub_rev: Vec<Vec<u32>> = if let Some(ref rt) = self.stem_s_given_t {
+            s_idx
+                .iter()
+                .map(|&idx| {
+                    word_morph_views_universal(&sw[idx])
+                        .into_iter()
+                        .filter_map(|v| rt.tgt_vocab.get(v.as_str()).copied())
+                        .collect()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let eps = 0.6f64;
         let tau = 1.8f64;
@@ -364,11 +506,20 @@ impl FastAlignUot {
             let swi = &sw[s_idx[i]];
             let pi = (i as f64 + 0.5) * inv_m;
             let row = i * n;
+            let sf_id = s_fwd_ids[i];
+            let sr_id = s_rev_ids[i];
+            let ssf = &s_sub_fwd[i];
             for j in 0..n {
                 let twj = &tw[t_idx[j]];
                 let pj = (j as f64 + 0.5) * inv_n;
-                let mut p1 = self.t_given_s.prob(swi, twj);
-                let mut p2 = self.s_given_t.prob(twj, swi);
+                let mut p1 = match (sf_id, t_fwd_ids[j]) {
+                    (Some(si), Some(ti)) => self.t_given_s.prob_by_id(si, ti),
+                    _ => 0.0,
+                };
+                let mut p2 = match (t_rev_ids[j], sr_id) {
+                    (Some(ti), Some(si)) => self.s_given_t.prob_by_id(ti, si),
+                    _ => 0.0,
+                };
                 if p1 == 0.0 && p2 == 0.0 {
                     if swi == twj && swi.chars().count() >= 3 {
                         // Guard against same-script untranslated source copies (e.g. English word leaked into German):
@@ -380,10 +531,34 @@ impl FastAlignUot {
                             p2 = 0.5;
                         }
                     } else {
-                        let sp = self.stem_t_given_s.prob(&s_stems[i], &t_stems[j]);
-                        if sp > 0.0 {
-                            p1 = sp * 0.7;
-                            p2 = sp * 0.7;
+                        let mut sp1 = 0.0f64;
+                        let mut sp2 = 0.0f64;
+                        if !ssf.is_empty() && !t_sub_fwd[j].is_empty() {
+                            for &sv in ssf {
+                                for &tv in &t_sub_fwd[j] {
+                                    let pf = self.stem_t_given_s.prob_by_id(sv, tv);
+                                    if pf > sp1 {
+                                        sp1 = pf;
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(ref rt) = self.stem_s_given_t {
+                            if !t_sub_rev[j].is_empty() && !s_sub_rev[i].is_empty() {
+                                for &tv in &t_sub_rev[j] {
+                                    for &sv in &s_sub_rev[i] {
+                                        let pr = rt.prob_by_id(tv, sv);
+                                        if pr > sp2 {
+                                            sp2 = pr;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if sp1 > 0.0 || sp2 > 0.0 {
+                            let sp = sp1.max(sp2);
+                            p1 = if sp1 > 0.0 { sp1 * 0.72 } else { sp * 0.65 };
+                            p2 = if sp2 > 0.0 { sp2 * 0.72 } else { sp * 0.65 };
                         }
                     }
                 }
