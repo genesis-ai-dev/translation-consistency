@@ -1,6 +1,6 @@
 # `@frontierrnd/translation-consistency`
 
-Sub-millisecond, zero-pretraining, script-blind **translation consistency & anomaly detection** powered by **multi-lens relational geometry (`FastIso v2.0`, with pinned `v1.2` support)**, written in Rust and compiled to WebAssembly.
+Sub-millisecond, zero-pretraining, script-blind **translation consistency & anomaly detection** powered by **multi-lens relational geometry (`FastIso v2.1`, with pinned `v1.2` and `v2.0` support)**, written in Rust and compiled to WebAssembly.
 
 Score draft translations, flag likely human edits with calibrated local `conformalP` p-values, pick the best candidate (`FastIso + MBR` consensus + CPU glossary swaps), localize anomalous spans, and audit passage-level drift in **Browser Web Workers, Node.js, Tauri, or Edge runtimes** — using only the source text and the project's own checked translations.
 
@@ -8,9 +8,54 @@ Score draft translations, flag likely human edits with calibrated local `conform
 - **10 orthogonal zero-training lenses (`v2.0`):** Relational Geometry (`Geo`), Subword IBM1 (`SubIBM`), Unbalanced Sinkhorn Optimal Transport Mass & Order (`UOTMass`, `UOTOrder`), Greedy Allosteric Parity Switches (`Parity`), Dual-Neighborhood Fluent Hallucination Contrast (`DualAlien`), Morphology-Safe Surface/Bleed/Alphabet/Delimiter Integrity (`Surface`), Rare-Word-Protected Info-Fluency (`InfoFlu`), 3-Bearing Indirect Triangulation (`Triang`: back-projection + forward-projection + symmetric reciprocal-rank echolocation), and Strictly In-Language Zipfian Topography & Skip-Gram C-Scores (`ZipfSkip`) — combined via a cold-start-safe 5D Guide-Star Localized Conformal Calibrator.
 - **Multi-scale passage context shunting (`scanPassageDrift`):** Combines `W=1` vs `W=3` shunting, local `M^S vs M^T` relational matrix divergence, adjacent-verse context-bleed detection, sliding-window Zipfian burstiness divergence, and harmless verse-boundary shift disentanglement.
 - **Tiny footprint:** ~250 KB gzipped `.wasm`, `< 0.5–1.0 ms/candidate` production WASM scoring.
-- **Explicit versioning with `"latest"` default:** Omit `version` (or pass `"latest"`) for `FastIso v2.0`, or pin `"1.2"` / `"2.0"` for reproducible evaluations. Every score and serialized binary cache stamps its exact `engineVersion`.
+- **Explicit versioning with `"latest"` default:** Omit `version` (or pass `"latest"`) for `FastIso v2.1`, or pin `"1.2"` / `"2.0"` / `"2.1"` for reproducible evaluations. Every score and serialized binary cache stamps its exact `engineVersion`.
 
 ---
+
+## Check a whole draft with no validated pairs
+
+Use roughly aligned rows in reading order. Each language can use a different
+script. This optional JavaScript profile runs synchronously without WASM.
+
+```js
+import {
+  createCoherenceProfile,
+  pairingMargin,
+} from "@frontierrnd/translation-consistency";
+
+const profile = createCoherenceProfile(pairs, { maxAnchors: 512, seed: 42 });
+const verse = profile.check(0);
+const exchange = profile.compare(0, 1);
+const passages = profile.compare(0, 3, 3); // rows 0–2 against 3–5
+const next = profile.assess({ source: newSource, target: newDraft });
+```
+
+Indices start at zero. Use `check(start, width = 1)` for indexed rows.
+Use `assess` for a new pair outside the profile. Rebuild after accepted edits.
+For `compare(a, b, width = 1)`, use two disjoint, equal-width blocks.
+Out-of-range or overlapping blocks throw. A positive correlation favors
+the current assignment. A negative one favors exchanging the blocks.
+
+The profile samples up to 512 evenly spaced usable anchors. Each side builds
+its own word and in-word trigram index with inverse document frequency.
+The queried rows contribute to frequency estimates when sampled. They never
+vote on themselves. Each block averages the similarities of its members.
+The profile correlates source and target similarities, or their A−B differences.
+Inspect the five largest absolute contributions in `witnesses`.
+
+- `insufficient_data` covers blank blocks, fewer than eight remaining anchors
+  or constant profiles. The correlation and shuffle rank are null.
+- `supported` and `review_swap` require a stable sign after dropping any one
+  anchor and a two-sided `shuffleP` of at most 0.05 over 199 shuffles.
+  Only `compare` can suggest a swap.
+- `uncertain` covers other results. Repeated lines, topic clusters and many
+  comparisons can mislead the shuffle test. It measures alignment evidence.
+  A wrong detail can still fit the surrounding passage.
+
+If you already have checked pairs, use `pairingMargin(aa, ab, ba, bb)`
+with four `scoreBatch` totals. The first letter selects the source and the
+second selects the draft. Positive favors keeping the current assignment.
+Use this only when each source should get exactly one of these two drafts.
 
 ## Install
 
@@ -71,7 +116,7 @@ const scorer = await createScorer(validatedPairs);
 
 | Export / Method | What it does |
 |---|---|
-| `createScorer(pairs, opts?)` | Fits `FastIso` (`version: "latest"` -> `"2.0.0"`, or pin `"1.2"` / `"2.0"`). |
+| `createScorer(pairs, opts?)` | Fits `FastIso` (`version: "latest"` -> `"2.1.0"`, or pin `"1.2"` / `"2.0"` / `"2.1"`). |
 | `deserializeScorer(bytes, opts?)` | Restores a serialized index; returns `null` on version mismatch unless `{ strict: true }`. |
 | `peekSerializedVersion(bytes)` | Reads the stamped `engineVersion` header without decoding the index. |
 | `scorer.score(src, cand)` / `scoreBatch(src, cands)` | Returns `ScoreBreakdown` (`total`, localized `residual`, `conformalP`, 10-lens `lensZ`, and plain-English `diagnostics`). |

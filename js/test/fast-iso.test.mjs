@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   LATEST_VERSION,
+  createCoherenceProfile,
+  pairingMargin,
   SUPPORTED_VERSIONS,
   chrfPP,
   createScorer,
@@ -248,4 +250,48 @@ test("FastIso v2.0 multi-lens scoring, conformalP, digit/typo/order alarms, cold
   scorer.dispose();
   restored.dispose();
   small.dispose();
+});
+
+test("createCoherenceProfile returns insufficient_data for tiny samples", () => {
+  const profile = createCoherenceProfile([
+    { source: "Hello", target: "Hola" },
+    { source: "World", target: "Mundo" },
+  ]);
+  const result = profile.assess({ source: "Hello", target: "Hola" });
+  assert.equal(result.status, "insufficient_data");
+  assert.equal(result.correlation, null);
+  assert.equal(result.shuffleP, null);
+  assert.equal(result.stable, false);
+  assert.deepEqual(result.witnesses, []);
+});
+
+test("coherence excludes both blocks, reports direction and checks new pairs", () => {
+  const water = { source: "river lake", target: "ماء نهر" };
+  const fire = { source: "fire ash", target: "حريق دخان" };
+  const rows = Array.from({ length: 48 }, (_, i) =>
+    i % 4 < 2 ? water : fire,
+  );
+  const profile = createCoherenceProfile(rows, { seed: 31 });
+  const clean = profile.compare(0, 2, 2);
+  assert.equal(clean.anchorCount, 44);
+  assert.ok(clean.witnesses.every((w) => w.index >= 4));
+  assert.equal(clean.status, "supported");
+  assert.equal(profile.check(2).anchorCount, 47);
+  assert.equal(profile.assess(fire).status, "supported");
+  assert.throws(() => profile.compare(0, 1, 2), RangeError);
+  assert.throws(() => profile.check(47, 2), RangeError);
+  const reversed = rows.map((r, i) => ({
+    source: r.source,
+    target: i < 4 ? rows[i ^ 2].target : r.target,
+  }));
+  const result = createCoherenceProfile(reversed, { seed: 31 }).compare(
+    0,
+    2,
+    2,
+  );
+  assert.equal(result.status, "review_swap");
+  assert.ok(Math.abs(clean.correlation + result.correlation) < 1e-9);
+  assert.equal(clean.shuffleP, result.shuffleP);
+  assert.equal(profile.compare(0, 1).status, "insufficient_data");
+  assert.equal(pairingMargin(10, 12, 4, 3), -3);
 });

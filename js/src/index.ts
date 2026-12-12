@@ -2,6 +2,12 @@ import { initWasm, type WasmInitInput } from "./wasm-loader.js";
 import type { WasmFastIso } from "./wasm/fast_iso_wasm.js";
 
 export { initWasm, type WasmInitInput };
+export {
+  createCoherenceProfile,
+  pairingMargin,
+  type CoherenceOptions,
+  type CoherenceResult,
+} from "./coherence.js";
 
 /** Current default engine version resolved by `"latest"`. */
 export const LATEST_VERSION = "2.1.0" as const;
@@ -17,7 +23,7 @@ export interface ParallelPair {
 }
 
 export interface FitOptions {
-  /** Engine version to use. Defaults to `"latest"` (`"2.0.0"`). Pin e.g. `"1.2"` or `"2.0"` for reproducible evals. */
+  /** Engine version to use. Defaults to `"latest"` (`"2.1.0"`). Pin e.g. `"1.2"` or `"2.0"` for reproducible evals. */
   version?: VersionSelector;
   /** Run out-of-fold per-project calibration and 5-feature Ridge source-difficulty residualizer. Default: `true`. */
   fitCal?: boolean;
@@ -368,7 +374,7 @@ export class FastIsoScorer {
 
 /**
  * Fit a new `FastIsoScorer` from validated parallel project pairs.
- * Defaults to `version: "latest"` (`1.2.0`).
+ * Defaults to `version: "latest"` (`2.1.0`).
  */
 export async function createScorer(
   pairs: ParallelPair[],

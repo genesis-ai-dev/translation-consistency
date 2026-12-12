@@ -4,6 +4,12 @@ All notable changes to `@frontierrnd/translation-consistency` will be documented
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-11
+
+### Added
+
+- `createCoherenceProfile` — Check draft coherence at verse and passage scales, inspect supporting rows and compare two assignments with or without checked pairs. The WASM engine stays at 2.1.0.
+
 ## [2.1.0] - 2026-12-03
 
 ### Added
