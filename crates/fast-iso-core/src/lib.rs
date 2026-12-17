@@ -1,3 +1,4 @@
+pub mod bleu;
 pub mod chrf;
 pub mod conformal;
 pub mod ibm1;
@@ -23,10 +24,12 @@ pub use span::{
 };
 
 pub const LATEST_VERSION: &str = ENGINE_VERSION_V20;
-pub const SUPPORTED_VERSIONS: &[&str] = &["1.2", "1.2.0", "2.0", "2.0.0", "2.1", "2.1.0"];
+pub const SUPPORTED_VERSIONS: &[&str] = &[
+    "1.2", "1.2.0", "2.0", "2.0.0", "2.1", "2.1.0", "2.2", "2.2.0", "2.3", "2.3.0",
+];
 
 const MAGIC: &[u8; 4] = b"FISO";
-const BINARY_FORMAT_VERSION: u16 = 2;
+const BINARY_FORMAT_VERSION: u16 = 3;
 
 #[derive(Debug, Clone)]
 pub enum FastIsoError {
@@ -40,7 +43,7 @@ impl fmt::Display for FastIsoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedVersion(v) => {
-                write!(f, "unsupported FastIso version '{v}' (supported: 'latest', '1.2', '1.2.0', '2.0', '2.0.0', '2.1', '2.1.0')")
+                write!(f, "unsupported FastIso version '{v}' (supported: 'latest', '1.2', '1.2.0', '2.0', '2.0.0', '2.1', '2.1.0', '2.2', '2.2.0', '2.3', '2.3.0')")
             }
             Self::InvalidBinary(msg) => write!(f, "invalid FastIso binary blob: {msg}"),
             Self::VersionMismatch { found, expected } => {
@@ -53,12 +56,14 @@ impl fmt::Display for FastIsoError {
 
 impl std::error::Error for FastIsoError {}
 
-/// Resolve `"latest"` or a pinned version selector (e.g. `"1.2"` -> `"1.2.0"`, `"2.0"` -> `"2.0.0"`).
+/// Resolve `"latest"` or a pinned version selector (e.g. `"1.2"` -> `"1.2.0"`, `"2.0"` -> `"2.3.0"`).
 pub fn resolve_version(selector: &str) -> Result<&'static str, FastIsoError> {
     match selector.trim() {
         "" | "latest" => Ok(LATEST_VERSION),
         "1.2" | "1.2.0" => Ok(ENGINE_VERSION_V12),
-        "2.0" | "2.0.0" | "2.1" | "2.1.0" => Ok(ENGINE_VERSION_V20),
+        "2.0" | "2.0.0" | "2.1" | "2.1.0" | "2.2" | "2.2.0" | "2.3" | "2.3.0" => {
+            Ok(ENGINE_VERSION_V20)
+        }
         other => Err(FastIsoError::UnsupportedVersion(other.to_string())),
     }
 }
@@ -406,7 +411,7 @@ mod tests {
             );
         }
         assert!(scores[0].conformal_p.is_some());
-        assert!(scores[0].lens_z.is_some());
+        assert_eq!(scores[0].lens_z.as_ref().map(|v| v.len()), Some(11));
 
         // Digit mismatch guard
         let num_scores = scorer.score_batch(
@@ -424,8 +429,12 @@ mod tests {
 
         // Binary roundtrip must be bit-identical and version-checked
         let blob = scorer.serialize().unwrap();
-        assert_eq!(FastIso::peek_serialized_version(&blob).unwrap(), "2.1.0");
+        assert_eq!(FastIso::peek_serialized_version(&blob).unwrap(), "2.3.0");
         assert!(FastIso::deserialize(&blob, "1.2").is_err());
+        let mut stale_fmt = blob.clone();
+        stale_fmt[4] = 2; // BINARY_FORMAT_VERSION = 2
+        stale_fmt[5] = 0;
+        assert!(FastIso::deserialize(&stale_fmt, "latest").is_err());
         let restored = FastIso::deserialize(&blob, "2.0").unwrap();
         let scores2 = restored.score_batch(&fix.full_case.source, &c_refs);
         for (a, b) in scores.iter().zip(scores2.iter()) {
@@ -560,6 +569,61 @@ mod tests {
             rep_num.foreign_tokens.iter().any(|f| f.token == "47" && f.reason.as_deref().unwrap_or("").contains("number")),
             "unsupported number must be localized: {:?}",
             rep_num.foreign_tokens
+        );
+    }
+
+    #[test]
+    fn v23_passage_macro_trends_detects_truncation_and_flattening() {
+        let raw = include_str!("../../../fixtures/golden_v12.json");
+        let fix: GoldenFixture = serde_json::from_str(raw).unwrap();
+        let scorer = FastIso::fit(
+            &fix.full_case.pairs,
+            &FitOptions {
+                version: "2.3.0".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let win_pairs = &fix.full_case.pairs[..20];
+        let ws: Vec<&str> = win_pairs.iter().map(|p| p.source.as_str()).collect();
+        let wt_clean: Vec<&str> = win_pairs.iter().map(|p| p.target.as_str()).collect();
+
+        let rep_clean = scorer.scan_passage_drift(&ws, &wt_clean);
+        assert!(rep_clean.heaps_beta_delta.unwrap().is_finite());
+        assert!(rep_clean.lag_autocorr_delta.unwrap().is_finite());
+        assert_eq!(rep_clean.rolling_info_drift.as_ref().map(|v| v.len()), Some(20));
+        assert_eq!(rep_clean.rolling_entropy_drift.as_ref().map(|v| v.len()), Some(20));
+        assert!(rep_clean.macro_drift_score.unwrap().is_finite());
+
+        // Mid-chapter truncation across verses 6..14
+        let wt_trunc: Vec<String> = wt_clean
+            .iter()
+            .enumerate()
+            .map(|(i, &t)| {
+                if (6..=14).contains(&i) {
+                    t.split_whitespace().take(2).collect::<Vec<_>>().join(" ")
+                } else {
+                    t.to_string()
+                }
+            })
+            .collect();
+        let wt_trunc_refs: Vec<&str> = wt_trunc.iter().map(|s| s.as_str()).collect();
+        let rep_trunc = scorer.scan_passage_drift(&ws, &wt_trunc_refs);
+        assert!(
+            rep_trunc.macro_drift_score.unwrap() > rep_clean.macro_drift_score.unwrap() + 0.5,
+            "mid-chapter truncation must raise macro_drift_score: clean={:?} trunc={:?}",
+            rep_clean.macro_drift_score,
+            rep_trunc.macro_drift_score
+        );
+
+        // AI lexical flattening: replace all target lines with repetitive 3-word filler
+        let wt_flat: Vec<&str> = vec!["Pētēros halēk̲ bəšəlāmā"; 20];
+        let rep_flat = scorer.scan_passage_drift(&ws, &wt_flat);
+        assert!(
+            rep_flat.heaps_beta_delta.unwrap() > rep_clean.heaps_beta_delta.unwrap() + 0.5,
+            "vocabulary collapse must spike heaps_beta_delta: clean={:?} flat={:?}",
+            rep_clean.heaps_beta_delta,
+            rep_flat.heaps_beta_delta
         );
     }
 }

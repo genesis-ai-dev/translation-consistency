@@ -761,6 +761,29 @@ pub struct PassageDriftReport {
     /// Verse indices where isolated `W=1` looks anomalous yet `W=3` snaps back to normal (likely harmless boundary shift).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boundary_shift_indices: Option<Vec<usize>>,
+    /// Calibrated Heaps' law vocabulary-growth slope discrepancy `|z_res(beta_S, beta_T)|` (v2.3.0+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heaps_beta_delta: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heaps_beta_source: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heaps_beta_target: Option<f64>,
+    /// Calibrated lag-1..3 adjacent char-3gram autocorrelation curve discrepancy (v2.3.0+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lag_autocorr_delta: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lag_autocorr_source: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lag_autocorr_target: Option<[f64; 3]>,
+    /// Centered 5-verse rolling dual-side total-surprisal drift `|mean(z_info)|` per verse (v2.3.0+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolling_info_drift: Option<Vec<f64>>,
+    /// Centered 5-verse rolling dual-side per-token entropy drift `|mean(z_ent)|` per verse (v2.3.0+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolling_entropy_drift: Option<Vec<f64>>,
+    /// Combined calibrated dual-side macro passage drift anomaly score (higher = stronger structural/flattening drift, v2.3.0+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub macro_drift_score: Option<f64>,
 }
 
 pub fn scan_passage_drift(
@@ -785,6 +808,15 @@ pub fn scan_passage_drift(
             local_matrix_divergence: None,
             burstiness_divergence: None,
             boundary_shift_indices: None,
+            heaps_beta_delta: None,
+            heaps_beta_source: None,
+            heaps_beta_target: None,
+            lag_autocorr_delta: None,
+            lag_autocorr_source: None,
+            lag_autocorr_target: None,
+            rolling_info_drift: None,
+            rolling_entropy_drift: None,
+            macro_drift_score: None,
         };
     }
 
@@ -962,5 +994,14 @@ pub fn scan_passage_drift(
         local_matrix_divergence: None,
         burstiness_divergence: None,
         boundary_shift_indices: None,
+        heaps_beta_delta: None,
+        heaps_beta_source: None,
+        heaps_beta_target: None,
+        lag_autocorr_delta: None,
+        lag_autocorr_source: None,
+        lag_autocorr_target: None,
+        rolling_info_drift: None,
+        rolling_entropy_drift: None,
+        macro_drift_score: None,
     }
 }

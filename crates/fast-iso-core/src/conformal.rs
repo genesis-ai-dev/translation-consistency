@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-pub const N_LENSES: usize = 10;
+pub const N_LENSES: usize = 11;
 
-/// Indices into the 10-lens vector:
+/// Indices into the 11-lens vector:
 /// Continuous two-sided fidelity lenses:
 ///   0: Geo (iso_profile + bidi_echo)
 ///   1: SubIBM (lexical_cons + entity_guard)
@@ -10,6 +10,7 @@ pub const N_LENSES: usize = 10;
 ///   7: InfoFlu (info_mass + source-rarity-protected fluency_floor)
 ///   8: Triang (strictly indirect back-projection + forward-projection + symmetric reciprocal-rank echolocation)
 ///   9: ZipfSkip (strictly indirect in-language Zipfian rank topography + Bayesian-shrunk skip-gram C-scores)
+///   10: BleuRank (strictly indirect in-language smoothed BLEU-1..4 S-anchor profile Spearman rank correlation)
 /// One-sided sparse structural alarm lenses (trigger ONLY when screaming; never give positive bonus credit!):
 ///   3: UOTOrder (continuous diagonal order distortion)
 ///   4: Parity (greedy phi-max allomorph polarity/function switches)
@@ -25,8 +26,9 @@ pub const LENS_SURFACE: usize = 6;
 pub const LENS_INFO_FLU: usize = 7;
 pub const LENS_TRIANG: usize = 8;
 pub const LENS_ZIPF_SKIP: usize = 9;
+pub const LENS_BLEU_RANK: usize = 10;
 
-const SD_FLOORS: [f64; N_LENSES] = [0.25, 0.25, 0.20, 0.04, 0.22, 0.14, 0.22, 0.25, 0.06, 0.22];
+const SD_FLOORS: [f64; N_LENSES] = [0.25, 0.25, 0.20, 0.04, 0.22, 0.14, 0.22, 0.25, 0.06, 0.22, 0.14];
 
 #[inline]
 fn is_sparse_alarm(l: usize) -> bool {
@@ -194,15 +196,15 @@ impl GuideStarCalibrator {
         // sparse event alarms (UOTOrder, Parity, DualAlien, Surface) are soft-saturated so a single noisy
         // quirk on a clean verse can NEVER emit a -6 cliff that overrides strong semantic agreement!
         let w_cont: [f64; N_LENSES] = if self.is_cold_start {
-            [0.28, 0.00, 0.42, 0.00, 0.00, 0.00, 0.00, 0.00, 0.22, 0.08]
+            [0.28, 0.00, 0.42, 0.00, 0.00, 0.00, 0.00, 0.00, 0.22, 0.08, 0.12]
         } else {
-            [0.17, 0.24, 0.21, 0.00, 0.00, 0.00, 0.00, 0.11, 0.14, 0.13]
+            [0.17, 0.24, 0.21, 0.00, 0.00, 0.00, 0.00, 0.11, 0.14, 0.13, 0.13]
         };
 
         let active_alarm: [bool; N_LENSES] = if self.is_cold_start {
-            [true, false, true, true, false, true, true, false, true, true]
+            [true, false, true, true, false, true, true, false, true, true, true]
         } else {
-            [true, true, true, true, true, true, true, true, true, true]
+            [true, true, true, true, true, true, true, true, true, true, true]
         };
 
         let mut consensus = 0.0f64;
@@ -306,6 +308,7 @@ impl GuideStarCalibrator {
                 + 0.48 * z_glob[LENS_UOT_MASS]
                 + 0.28 * z_glob[LENS_TRIANG]
                 + 0.25 * z_glob[LENS_ZIPF_SKIP]
+                + 0.18 * z_glob[LENS_BLEU_RANK]
                 - (uot_ord_pen + par_pen + surf_pen + dual_pen)
         };
 

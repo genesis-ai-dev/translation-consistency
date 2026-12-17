@@ -864,6 +864,46 @@ impl FastIsoV12 {
         }
     }
 
+    pub(crate) fn select_s_anchors(
+        &self,
+        source: &str,
+        k_top: usize,
+        k_contrast: usize,
+        exclude: Option<&AHashSet<usize>>,
+    ) -> Vec<usize> {
+        let n = self.n_corpus;
+        if n == 0 {
+            return Vec::new();
+        }
+        let vs_c = self.vec_s.transform_one(source);
+        let sim_s = self.vec_s.dot_all(&vs_c);
+        let mut ranked: Vec<usize> = (0..n)
+            .filter(|i| exclude.map(|s| !s.contains(i)).unwrap_or(true))
+            .collect();
+        ranked.sort_by(|&a, &b| {
+            sim_s[b]
+                .partial_cmp(&sim_s[a])
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.cmp(&b))
+        });
+        ranked.truncate(k_top);
+
+        let mut anc = ranked;
+        if k_contrast > 0 && !self.contrast_idx.is_empty() {
+            let take_c = k_contrast.min(self.contrast_idx.len());
+            let step = self.contrast_idx.len() as f64 / take_c as f64;
+            for j in 0..take_c {
+                let id = self.contrast_idx[(j as f64 * step) as usize];
+                if exclude.map(|s| !s.contains(&id)).unwrap_or(true) {
+                    anc.push(id);
+                }
+            }
+        }
+        anc.sort_unstable();
+        anc.dedup();
+        anc
+    }
+
     pub fn score_batch(&self, source: &str, candidates: &[&str]) -> Vec<ScoreBreakdown> {
         self.score_batch_with_diff(source, candidates).into_iter().map(|(bd, _, _)| bd).collect()
     }

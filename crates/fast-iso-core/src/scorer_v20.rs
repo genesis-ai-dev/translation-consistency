@@ -1,14 +1,15 @@
 use ahash::{AHashMap, AHashSet};
 use serde::{Deserialize, Serialize};
 
+use crate::bleu::BleuAnchorBank;
 use crate::conformal::{
-    CalRow, GuideStarCalibrator, LENS_DUAL_ALIEN, LENS_GEO, LENS_INFO_FLU, LENS_PARITY,
-    LENS_SUB_IBM, LENS_SURFACE, LENS_TRIANG, LENS_UOT_MASS, LENS_UOT_ORDER, LENS_ZIPF_SKIP,
-    N_LENSES,
+    CalRow, GuideStarCalibrator, LENS_BLEU_RANK, LENS_DUAL_ALIEN, LENS_GEO, LENS_INFO_FLU,
+    LENS_PARITY, LENS_SUB_IBM, LENS_SURFACE, LENS_TRIANG, LENS_UOT_MASS, LENS_UOT_ORDER,
+    LENS_ZIPF_SKIP, N_LENSES,
 };
 use crate::lm::{FastBidiWordLM, FastChar4LM};
 use crate::parity::ParityAndSurface;
-use crate::profile::{IndirectZipfSkipProfile, ZipfSkipScore};
+use crate::profile::{IndirectZipfSkipProfile, PassageMacroCal, ZipfSkipScore};
 use crate::scorer_v12::{FastIsoV12, FitOptions, ParallelPair, ScoreBreakdown};
 use crate::span::{
     extract_verse_glossary, pick_best, scan_passage_drift,
@@ -22,7 +23,7 @@ use crate::text::{
 use crate::tfidf::TfidfMatrix;
 use crate::uot::FastAlignUot;
 
-pub const ENGINE_VERSION_V20: &str = "2.1.0";
+pub const ENGINE_VERSION_V20: &str = "2.3.0";
 
 /// Compact source-neighborhood inverted index for Dual-Neighborhood fluent-hallucination contrast.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -106,6 +107,10 @@ pub struct FastIsoV20 {
     pub nbr: LocalNeighborIndex,
     #[serde(default)]
     pub profile: IndirectZipfSkipProfile,
+    #[serde(default)]
+    pub bleu: BleuAnchorBank,
+    #[serde(default)]
+    pub macro_cal: PassageMacroCal,
     pub calibrator: GuideStarCalibrator,
     /// Corpus-calibrated in-vocab word-LM seam mean/SD (replaces sentence-internal z-scoring).
     #[serde(default)]
@@ -157,11 +162,29 @@ impl FastIsoV20 {
         let nbr = LocalNeighborIndex::fit(&src_toks, &tgt_toks, 1000);
         let profile = IndirectZipfSkipProfile::fit(&src_toks, &tgt_toks);
 
+        // Build BleuAnchorBank over the exact same index_cap rows backing `base.vec_s`
+        let idx_rows: Vec<&ParallelPair> = match opts.index_cap {
+            Some(cap) if n > cap && cap > 0 => {
+                let idx_step = n as f64 / cap as f64;
+                (0..cap).map(|i| &all_rows[(i as f64 * idx_step) as usize]).collect()
+            }
+            _ => all_rows.iter().collect(),
+        };
+        let bleu_s_toks: Vec<Vec<String>> = idx_rows.iter().map(|r| tokenize(&r.source)).collect();
+        let bleu_t_toks: Vec<Vec<String>> = idx_rows.iter().map(|r| tokenize(&r.target)).collect();
+        let bleu = BleuAnchorBank::fit(&bleu_s_toks, &bleu_t_toks);
+
         // 3. OOF Guide-Star Conformal Calibration (reuses base_oof when n >= 80, clean OOF when 16 <= n < 80!)
         let cal_rows = if opts.fit_cal && n >= 16 {
             if !base_oof.is_empty() {
-                // Exclude exact calibration sources from the OOF auxiliary UOT/Parity/Nbr/Profile models
+                // Exclude exact calibration sources from the OOF auxiliary UOT/Parity/Nbr/Profile models & BLEU anchors
                 let cal_src_set: AHashSet<&str> = base_oof.iter().map(|(p, _, _, _)| p.source.as_str()).collect();
+                let cal_idx_set: AHashSet<usize> = idx_rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| cal_src_set.contains(r.source.as_str()))
+                    .map(|(i, _)| i)
+                    .collect();
                 let mut ss_txt = Vec::new();
                 let mut st_txt = Vec::new();
                 let mut ss_tok = Vec::new();
@@ -186,8 +209,12 @@ impl FastIsoV20 {
 
                 let mut out = Vec::with_capacity(base_oof.len());
                 for (pair, bd, dv, tri) in &base_oof {
+                    let anchors = base.select_s_anchors(&pair.source, 14, 8, Some(&cal_idx_set));
+                    let sw = tokenize(&pair.source);
+                    let tw = tokenize(&pair.target);
+                    let bleu_sc = bleu.score_with_anchors(&sw, &tw, &anchors);
                     let (lenses, _, _, _) = Self::extract_lenses_with(
-                        &sub_uot, &sub_par, &sub_nbr, &sub_prof, &pair.source, &pair.target, bd, *tri,
+                        &sub_uot, &sub_par, &sub_nbr, &sub_prof, &pair.source, &pair.target, bd, *tri, bleu_sc,
                     );
                     out.push(CalRow { diff: *dv, lenses });
                 }
@@ -225,6 +252,7 @@ impl FastIsoV20 {
                 let sub_par = ParityAndSurface::fit(&ss_txt, &st_txt, &ss_tok, &st_tok);
                 let sub_nbr = LocalNeighborIndex::fit(&ss_tok, &st_tok, 1000);
                 let sub_prof = IndirectZipfSkipProfile::fit(&ss_tok, &st_tok);
+                let sub_bleu = BleuAnchorBank::fit(&ss_tok, &st_tok);
 
                 let mut out = Vec::with_capacity(cal_pairs.len());
                 for p in cal_pairs {
@@ -233,8 +261,12 @@ impl FastIsoV20 {
                         .into_iter()
                         .next()
                         .unwrap();
+                    let anchors = sub_base.select_s_anchors(&p.source, 14, 8, None);
+                    let sw = tokenize(&p.source);
+                    let tw = tokenize(&p.target);
+                    let bleu_sc = sub_bleu.score_with_anchors(&sw, &tw, &anchors);
                     let (lenses, _, _, _) = Self::extract_lenses_with(
-                        &sub_uot, &sub_par, &sub_nbr, &sub_prof, &p.source, &p.target, &bd, tri,
+                        &sub_uot, &sub_par, &sub_nbr, &sub_prof, &p.source, &p.target, &bd, tri, bleu_sc,
                     );
                     out.push(CalRow { diff: dv, lenses });
                 }
@@ -245,6 +277,11 @@ impl FastIsoV20 {
         };
 
         let calibrator = GuideStarCalibrator::fit(cal_rows, is_cold_start);
+        let ordered_refs: Vec<(&str, &str)> = all_rows
+            .iter()
+            .map(|r| (r.source.as_str(), r.target.as_str()))
+            .collect();
+        let macro_cal = PassageMacroCal::fit(&ordered_refs, &profile, &base.src_clm, &base.tgt_clm);
 
         // 4. Strictly OUT-OF-FOLD in-vocab seam & OOV per-token char-4-gram BPC baselines
         // (avoids in-sample overfitting where unseen bigrams / novel OOV words looked like z=5..8 spikes!)
@@ -327,6 +364,8 @@ impl FastIsoV20 {
             parity,
             nbr,
             profile,
+            bleu,
+            macro_cal,
             calibrator,
             wlm_seam_mu,
             wlm_seam_sd,
@@ -348,6 +387,7 @@ impl FastIsoV20 {
         candidate: &str,
         bd: &ScoreBreakdown,
         triang_score: f64,
+        bleu_rank_score: f64,
     ) -> (
         [f64; N_LENSES],
         crate::uot::UotScore,
@@ -421,6 +461,7 @@ impl FastIsoV20 {
         lenses[LENS_INFO_FLU] = info_flu;
         lenses[LENS_TRIANG] = triang_score;
         lenses[LENS_ZIPF_SKIP] = zs_sc.combined_score;
+        lenses[LENS_BLEU_RANK] = bleu_rank_score;
 
         (lenses, uot_sc, par_sc, zs_sc)
     }
@@ -428,6 +469,8 @@ impl FastIsoV20 {
     pub fn score_batch(&self, source: &str, candidates: &[&str]) -> Vec<ScoreBreakdown> {
         let base_bds = self.base.score_batch_with_diff(source, candidates);
         let sw = tokenize(source);
+        let bleu_anchors = self.base.select_s_anchors(source, 14, 8, None);
+        let bleu_src_vec = self.bleu.source_profile(&sw, &bleu_anchors);
 
         candidates
             .iter()
@@ -440,6 +483,10 @@ impl FastIsoV20 {
                     return bd;
                 }
 
+                let tw = tokenize(cand);
+                let bleu_sc = self
+                    .bleu
+                    .score_candidate_with_source_vec(&tw, &bleu_anchors, &bleu_src_vec);
                 let (lenses, uot_sc, par_sc, zs_sc) = Self::extract_lenses_with(
                     &self.uot,
                     &self.parity,
@@ -449,6 +496,7 @@ impl FastIsoV20 {
                     cand,
                     &bd,
                     tri,
+                    bleu_sc,
                 );
                 let cal = self.calibrator.score(&dv, &lenses, bd.total, bd.clone_penalty, bd.rep_penalty);
 
@@ -1223,6 +1271,15 @@ impl FastIsoV20 {
             // Sliding-window (±5) in-language Zipfian burstiness divergence
             let burst_div = self.profile.passage_burstiness_divergence(sources, targets, 5);
 
+            // Dual-side macro trends: Heaps' law slope, lag-1..3 autocorrelation curve, 5v rolling info/entropy drift
+            let macro_m = self.macro_cal.score_passage(
+                sources,
+                targets,
+                &self.profile,
+                &self.base.src_clm,
+                &self.base.tgt_clm,
+            );
+
             rep.mean_verse_iso = v_scores.iter().sum::<f64>() / n as f64;
             rep.verse_iso_scores = v_scores;
             rep.shunted_verse_scores = Some(shunted);
@@ -1230,6 +1287,15 @@ impl FastIsoV20 {
             rep.local_matrix_divergence = Some(mat_div);
             rep.burstiness_divergence = Some(burst_div);
             rep.boundary_shift_indices = Some(boundary_shifts);
+            rep.heaps_beta_delta = Some(macro_m.heaps_beta_delta);
+            rep.heaps_beta_source = Some(macro_m.heaps_beta_source);
+            rep.heaps_beta_target = Some(macro_m.heaps_beta_target);
+            rep.lag_autocorr_delta = Some(macro_m.lag_autocorr_delta);
+            rep.lag_autocorr_source = Some(macro_m.lag_autocorr_source);
+            rep.lag_autocorr_target = Some(macro_m.lag_autocorr_target);
+            rep.rolling_info_drift = Some(macro_m.rolling_info_drift);
+            rep.rolling_entropy_drift = Some(macro_m.rolling_entropy_drift);
+            rep.macro_drift_score = Some(macro_m.macro_drift_score);
         }
         rep
     }

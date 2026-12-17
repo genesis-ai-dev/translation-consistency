@@ -28,10 +28,11 @@ function assertClose(label, got, exp, tol = 2e-3) {
 }
 
 test("WASM golden parity with Python FastIso v1.2 (full + small corpus)", async () => {
-  assert.equal(LATEST_VERSION, "2.1.0");
+  assert.equal(LATEST_VERSION, "2.3.0");
   assert.ok(SUPPORTED_VERSIONS.includes("latest"));
   assert.ok(SUPPORTED_VERSIONS.includes("1.2"));
   assert.ok(SUPPORTED_VERSIONS.includes("2.0"));
+  assert.ok(SUPPORTED_VERSIONS.includes("2.3.0"));
 
   const t0 = performance.now();
   const scorer = await createScorer(fixture.full_case.pairs, {
@@ -183,6 +184,23 @@ test("pickBest, glossary extraction, span localization, passage drift, and chrfP
   assert.ok(Array.isArray(drift.localMatrixDivergence) && drift.localMatrixDivergence.length === 6);
   assert.ok(Array.isArray(drift.burstinessDivergence) && drift.burstinessDivergence.length === 6);
   assert.ok(Array.isArray(drift.boundaryShiftIndices));
+  assert.ok(typeof drift.heapsBetaDelta === "number" && Number.isFinite(drift.heapsBetaDelta));
+  assert.ok(typeof drift.lagAutocorrDelta === "number" && Number.isFinite(drift.lagAutocorrDelta));
+  assert.ok(Array.isArray(drift.rollingInfoDrift) && drift.rollingInfoDrift.length === 6);
+  assert.ok(Array.isArray(drift.rollingEntropyDrift) && drift.rollingEntropyDrift.length === 6);
+  assert.ok(typeof drift.macroDriftScore === "number" && Number.isFinite(drift.macroDriftScore));
+
+  // 20-verse passage truncation / flattening detection
+  const winPairs = fixture.full_case.pairs.slice(0, 20);
+  const wSrcs = winPairs.map((p) => p.source);
+  const wClean = winPairs.map((p) => p.target);
+  const wTrunc = wClean.map((t, i) => (i >= 6 && i <= 14 ? t.split(/\s+/).slice(0, 2).join(" ") : t));
+  const wFlat = Array.from({ length: 20 }, () => "Pētēros halēk̲ bəšəlāmā");
+  const dClean = scorer.scanPassageDrift(wSrcs, wClean);
+  const dTrunc = scorer.scanPassageDrift(wSrcs, wTrunc);
+  const dFlat = scorer.scanPassageDrift(wSrcs, wFlat);
+  assert.ok(dTrunc.macroDriftScore > dClean.macroDriftScore + 0.5);
+  assert.ok(dFlat.heapsBetaDelta > dClean.heapsBetaDelta + 0.5);
 
   // Pure-WASM chrF++ sanity
   assert.equal(await chrfPP("hello world", "hello world"), 100);
@@ -196,13 +214,13 @@ test("pickBest, glossary extraction, span localization, passage drift, and chrfP
 test("FastIso v2.0 multi-lens scoring, conformalP, digit/typo/order alarms, cold-start, and serialization", async () => {
   assert.ok(SUPPORTED_VERSIONS.includes("2.0"));
   const scorer = await createScorer(fixture.full_case.pairs, { version: "2.0" });
-  assert.equal(scorer.engineVersion, "2.1.0");
+  assert.equal(scorer.engineVersion, "2.3.0");
 
   const scores = scorer.scoreBatch(fixture.full_case.source, fixture.full_case.candidates);
   assert.equal(scores.length, fixture.full_case.candidates.length);
-  assert.equal(scores[0].engineVersion, "2.1.0");
+  assert.equal(scores[0].engineVersion, "2.3.0");
   assert.ok(typeof scores[0].conformalP === "number" && scores[0].conformalP > 0 && scores[0].conformalP <= 1);
-  assert.ok(Array.isArray(scores[0].lensZ) && scores[0].lensZ.length === 10);
+  assert.ok(Array.isArray(scores[0].lensZ) && scores[0].lensZ.length === 11);
 
   // Clean gold (index 0) must outscore every corrupted candidate on both total and residual
   for (let i = 1; i < scores.length; i++) {
@@ -229,10 +247,14 @@ test("FastIso v2.0 multi-lens scoring, conformalP, digit/typo/order alarms, cold
   assert.ok(bleedScores[0].residual > bleedScores[2].residual);
   assert.ok(bleedScores[2].diagnostics.some((d) => d.includes("outside project target alphabet")));
 
-  // Binary roundtrip & version isolation (v2.0 blob rejected by v1.2 selector)
+  // Binary roundtrip & version isolation (v2.3 blob rejected by v1.2 selector & stale fmt=2 returns null)
   const blob = scorer.serialize();
-  assert.equal(await peekSerializedVersion(blob), "2.1.0");
+  assert.equal(await peekSerializedVersion(blob), "2.3.0");
   assert.equal(await deserializeScorer(blob, { version: "1.2" }), null);
+  const oldFmtBlob = new Uint8Array(blob);
+  oldFmtBlob[4] = 2;
+  oldFmtBlob[5] = 0;
+  assert.equal(await deserializeScorer(oldFmtBlob, { version: "latest" }), null);
   const restored = await deserializeScorer(blob, { version: "2.0" });
   assert.ok(restored !== null);
   const scores2 = restored.scoreBatch(fixture.full_case.source, fixture.full_case.candidates);

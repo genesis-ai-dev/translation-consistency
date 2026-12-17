@@ -10,10 +10,22 @@ export {
 } from "./coherence.js";
 
 /** Current default engine version resolved by `"latest"`. */
-export const LATEST_VERSION = "2.1.0" as const;
+export const LATEST_VERSION = "2.3.0" as const;
 
 /** All version selectors accepted by `createScorer` and `deserializeScorer`. */
-export const SUPPORTED_VERSIONS = ["latest", "1.2", "1.2.0", "2.0", "2.0.0", "2.1", "2.1.0"] as const;
+export const SUPPORTED_VERSIONS = [
+  "latest",
+  "1.2",
+  "1.2.0",
+  "2.0",
+  "2.0.0",
+  "2.1",
+  "2.1.0",
+  "2.2",
+  "2.2.0",
+  "2.3",
+  "2.3.0",
+] as const;
 
 export type VersionSelector = (typeof SUPPORTED_VERSIONS)[number] | (string & {});
 
@@ -63,7 +75,7 @@ export interface ScoreBreakdown {
   diagnostics: string[];
   /** Localized conformal p-value in `(0, 1]` (v2.0+ only). Lower = more anomalous. */
   conformalP?: number;
-  /** Per-lens guide-star standardized z-scores `[geo, subIbm, uotMass, uotOrder, parity, dualAlien, surface, infoFlu, triang, zipfSkip]` (v2.0+ only). */
+  /** Per-lens guide-star standardized z-scores `[geo, subIbm, uotMass, uotOrder, parity, dualAlien, surface, infoFlu, triang, zipfSkip, bleuRank]` (v2.0+ only, `bleuRank` added in v2.3.0). */
   lensZ?: number[];
 }
 
@@ -177,6 +189,20 @@ export interface PassageDriftReport {
   burstinessDivergence?: number[];
   /** Verse indices where isolated `W=1` looks anomalous yet `W=3` snaps back to normal (likely harmless boundary shift). */
   boundaryShiftIndices?: number[];
+  /** Calibrated Heaps' law vocabulary-growth slope discrepancy `|z_res(beta_S, beta_T)|` (v2.3.0+). */
+  heapsBetaDelta?: number;
+  heapsBetaSource?: number;
+  heapsBetaTarget?: number;
+  /** Calibrated lag-1..3 adjacent char-3gram autocorrelation curve discrepancy (v2.3.0+). */
+  lagAutocorrDelta?: number;
+  lagAutocorrSource?: number[];
+  lagAutocorrTarget?: number[];
+  /** Centered 5-verse rolling dual-side total-surprisal drift `|mean(z_info)|` per verse (v2.3.0+). */
+  rollingInfoDrift?: number[];
+  /** Centered 5-verse rolling dual-side per-token entropy drift `|mean(z_ent)|` per verse (v2.3.0+). */
+  rollingEntropyDrift?: number[];
+  /** Combined calibrated dual-side macro passage drift anomaly score (higher = stronger structural/flattening drift, v2.3.0+). */
+  macroDriftScore?: number;
 }
 
 function mapBreakdown(raw: any): ScoreBreakdown {
@@ -355,6 +381,15 @@ export class FastIsoScorer {
       ...(Array.isArray(raw.local_matrix_divergence) ? { localMatrixDivergence: raw.local_matrix_divergence } : {}),
       ...(Array.isArray(raw.burstiness_divergence) ? { burstinessDivergence: raw.burstiness_divergence } : {}),
       ...(Array.isArray(raw.boundary_shift_indices) ? { boundaryShiftIndices: raw.boundary_shift_indices } : {}),
+      ...(typeof raw.heaps_beta_delta === "number" ? { heapsBetaDelta: raw.heaps_beta_delta } : {}),
+      ...(typeof raw.heaps_beta_source === "number" ? { heapsBetaSource: raw.heaps_beta_source } : {}),
+      ...(typeof raw.heaps_beta_target === "number" ? { heapsBetaTarget: raw.heaps_beta_target } : {}),
+      ...(typeof raw.lag_autocorr_delta === "number" ? { lagAutocorrDelta: raw.lag_autocorr_delta } : {}),
+      ...(Array.isArray(raw.lag_autocorr_source) ? { lagAutocorrSource: raw.lag_autocorr_source } : {}),
+      ...(Array.isArray(raw.lag_autocorr_target) ? { lagAutocorrTarget: raw.lag_autocorr_target } : {}),
+      ...(Array.isArray(raw.rolling_info_drift) ? { rollingInfoDrift: raw.rolling_info_drift } : {}),
+      ...(Array.isArray(raw.rolling_entropy_drift) ? { rollingEntropyDrift: raw.rolling_entropy_drift } : {}),
+      ...(typeof raw.macro_drift_score === "number" ? { macroDriftScore: raw.macro_drift_score } : {}),
     };
   }
 
@@ -408,7 +443,10 @@ export async function deserializeScorer(
     return new FastIsoScorer(inner);
   } catch (err) {
     const msg = String(err);
-    if (!options.strict && msg.includes("version mismatch")) {
+    if (
+      !options.strict &&
+      (msg.includes("version mismatch") || msg.includes("unsupported binary format version"))
+    ) {
       return null;
     }
     throw err;

@@ -4,6 +4,27 @@ All notable changes to `@frontierrnd/translation-consistency` will be documented
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-16
+
+### Added
+
+- **11th zero-training lens `LENS_BLEU_RANK` (`bleu_smooth | S | Spearman`, exposed at `lensZ[10]`):** Strictly in-language smoothed BLEU-1..4 triangulation in `crates/fast-iso-core/src/bleu.rs` (`BleuAnchorBank`) and `scorer_v12.rs` (`select_s_anchors`). Profiles the source against 14 top TF-IDF source neighbors + 8 contrast anchors and compares that array via tie-averaged Spearman rank correlation against the candidate profiled against the matching target anchors, with leak-free OOF calibration in `GuideStarCalibrator`.
+- **Dual-side passage macro trends on `PassageDriftReport` (`FastIsoV20::scanPassageDrift`):** Added `PassageMacroCal` (`crates/fast-iso-core/src/profile.rs`) and 9 optional fields on `PassageDriftReport` (`heapsBetaDelta`, `heapsBetaSource`, `heapsBetaTarget`, `lagAutocorrDelta`, `lagAutocorrSource`, `lagAutocorrTarget`, `rollingInfoDrift`, `rollingEntropyDrift`, `macroDriftScore`) measuring Heaps' law vocabulary growth slope (`beta`), lag-1..3 autocorrelation curve deltas, and 5-verse rolling residualized information/entropy drift.
+
+### Changed
+
+- **Engine version & binary cache format:** Promoted `LATEST_VERSION` / `ENGINE_VERSION_V20` to `"2.3.0"` (`"2.0"`–`"2.3"`, `"2.0.0"`–`"2.3.0"`, and `"latest"` all resolve to `"2.3.0"`). Bumped `BINARY_FORMAT_VERSION` from `2` to `3` so cached `v2.1.0`/`v2.2.0` binary blobs return `null` from `deserializeScorer` cleanly for rebuild.
+
+### Verified Benchmarks (Compiled `v2.3.0` WASM, ~285 KB gzipped)
+
+- **Aquilla Live Production Holdout (24 projects, `bench_wasm_v20.mjs`):**
+  - Rotated 3-Fold Balanced (`n=20`): `RawAUC 0.6746`, `LenAUC 0.6463`, `HeavyAUC 0.6900`; Cold-Start (`n=5`): `RawAUC 0.6302`, `HeavyAUC 0.6555`; WASM throughput `0.997 ms/cand`.
+  - Temporal Causal Balanced (`n=17`): `RawAUC 0.6484`, `LenAUC 0.6259`, `HeavyAUC 0.6816`; WASM throughput `0.840 ms/cand`.
+- **8-Attack Goodhart Defense (`n=250`):** `Greek -> ULB Literal` `94.0%` (`arg_role_swap` `90.0%`), `Greek -> T4T Dynamic` `87.5%` (`arg_role_swap` `86.8%`).
+- **Multi-Draft Best-of-8 (`n=250`):** `Pure FastIso = 52.21` (`43.2%` headroom), `Iso+MBR = 52.94` (`50.2%` headroom).
+- **Span-Localization Trust (`bench_span_trust.mjs`):** `Sermon (grc->en)` `CleanFPR 0.0%`, `Cascade 0.0%`, `PairAUC 89.5%`; `Anglish (grc->ang)` `CleanFPR 0.0%` (down from `10.0%`), `Cascade 0.0%`, `PairAUC 77.3%`; 8-Typology Macro `CleanFPR 13.1%`, `Cascade 2.5%`.
+- **Passage Macro Drift (`verify_v23_wasm_passage.mjs`, 7 typologies x 20 x 25v):** `mid_trunc30` Legacy `0.7807` -> WasmMacro `0.8539` / Fused `0.8661`; `ai_flattening` Legacy `0.9704` -> Fused `0.9900`; `context_bleed` Legacy `0.8489` -> Fused `0.8907`; `boundary_shift` `0.5607`. Real AI Bible chapters (15 Bibles / 120 ch): Shunted AI vs Human AUROC `0.9494`, Spearman `rho` vs `chrF++` `0.7441`.
+
 ## [2.2.0] - 2026-12-11
 
 ### Added
