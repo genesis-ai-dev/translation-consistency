@@ -142,3 +142,13 @@ npm run build   # Builds dist/wasm + dist/*.js + dist/*.d.ts
 - `crates/fast-iso-wasm` — `wasm-bindgen` bridge.
 - `js/src` — TypeScript ergonomic wrapper and cross-runtime WASM loader.
 - `fixtures/golden_v12.json` — Golden parity fixture generated directly from Python `fast_iso_v12.py`.
+- `scripts/release-check.mjs` & `scripts/release.mjs` — Shared publish-then-tag release guard and local fallback runner.
+
+### Releasing
+
+Pushes to `main` trigger [`.github/workflows/release.yml`](.github/workflows/release.yml), which only publishes and tags when the version in `package.json` is incremented past npm and has no premature git tag:
+
+1. Bump the version in `package.json`, `package-lock.json`, and `Cargo.toml` (when Rust crates change), and add a `## [X.Y.Z]` section to `CHANGELOG.md`.
+2. Push to `main`. GitHub Actions runs `scripts/release-check.mjs`, executes `npm test` and `npm pack --dry-run`, publishes to npm via OIDC Trusted Publishing (`--provenance --access public`), and **only after `npm publish` succeeds** creates/pushes tag `vX.Y.Z` and the GitHub Release.
+3. One-time setup on npmjs.com (**Package Settings -> Trusted Publisher -> GitHub Actions**): Organization/Owner `genesis-ai-dev`, Repository `translation-consistency`, Workflow filename `release.yml`.
+4. Local 2FA fallback (same publish-before-tag guarantee): run `npm run release -- --dry-run` or `npm run release`.

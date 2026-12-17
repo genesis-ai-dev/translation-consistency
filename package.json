@@ -4,9 +4,9 @@
   "description": "Sub-millisecond, zero-pretraining, script-blind multi-lens translation consistency scorer and anomaly detector (FastIso v2.0, with pinned v1.2 parity) compiled to WebAssembly.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/frontierrnd/translation-consistency.git"
+    "url": "https://github.com/genesis-ai-dev/translation-consistency.git"
   },
-  "homepage": "https://github.com/frontierrnd/translation-consistency#readme",
+  "homepage": "https://github.com/genesis-ai-dev/translation-consistency#readme",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -27,8 +27,10 @@
     "build:ts": "tsc -p tsconfig.json",
     "build": "npm run build:wasm && npm run build:ts",
     "test:rust": "cargo test --workspace",
-    "test:js": "node --test js/test/fast-iso.test.mjs",
-    "test": "npm run test:rust && npm run build && npm run test:js"
+    "test:js": "node --test js/test/*.test.mjs",
+    "test": "npm run test:rust && npm run build && npm run test:js",
+    "release:check": "node scripts/release-check.mjs",
+    "release": "node scripts/release.mjs"
   },
   "keywords": [
     "translation",

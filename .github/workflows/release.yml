@@ -1,0 +1,101 @@
+name: Release to npm
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Check whether version should be released
+        id: check
+        run: node scripts/release-check.mjs --github-output "$GITHUB_OUTPUT" --notes-out /tmp/release-notes.md
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        if: steps.check.outputs.should_release == 'true'
+        run: |
+          npm_ver="$(npm --version)"
+          echo "Detected npm $npm_ver"
+          if ! node -e '
+            const [maj, min, pat] = process.argv[1].split(".").map(Number);
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            process.exit(ok ? 0 : 1);
+          ' "$npm_ver"; then
+            npm install -g npm@latest
+            echo "Upgraded npm to $(npm --version)"
+          fi
+
+      - name: Install Rust toolchain with wasm32 target
+        if: steps.check.outputs.should_release == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build artifacts
+        if: steps.check.outputs.should_release == 'true'
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install pinned wasm-pack v0.15.2
+        if: steps.check.outputs.should_release == 'true'
+        run: |
+          WASM_PACK_VER="v0.15.2"
+          ARCH="x86_64-unknown-linux-musl"
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/rustwasm/wasm-pack/releases/download/${WASM_PACK_VER}/wasm-pack-${WASM_PACK_VER}-${ARCH}.tar.gz" \
+            | tar -xz --strip-components=1 -C "$HOME/.local/bin" "wasm-pack-${WASM_PACK_VER}-${ARCH}/wasm-pack"
+          chmod +x "$HOME/.local/bin/wasm-pack"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/wasm-pack" --version
+
+      - name: Install npm dependencies
+        if: steps.check.outputs.should_release == 'true'
+        run: npm ci
+
+      - name: Run Rust tests, WASM/TS build, and Node tests
+        if: steps.check.outputs.should_release == 'true'
+        run: npm test
+
+      - name: Inspect package tarball
+        if: steps.check.outputs.should_release == 'true'
+        run: npm pack --dry-run
+
+      - name: Publish package to npm via OIDC Trusted Publishing
+        if: steps.check.outputs.should_release == 'true'
+        run: npm publish --provenance --access public
+
+      - name: Tag commit and create GitHub Release after publish succeeds
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "${{ github.sha }}" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"
+          if [ -s /tmp/release-notes.md ]; then
+            gh release create "$TAG" --target "${{ github.sha }}" --title "$TAG" --notes-file /tmp/release-notes.md
+          else
+            gh release create "$TAG" --target "${{ github.sha }}" --title "$TAG" --generate-notes
+          fi
